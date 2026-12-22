@@ -1,4 +1,6 @@
 /target
+/web/target
+/web/dist
 **/*.rs.bk
 Cargo.lock
 .DS_Store

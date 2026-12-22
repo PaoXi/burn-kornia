@@ -10,7 +10,7 @@ readme = "README.md"
 repository = "https://github.com/PaoXi/burn-kornia"
 documentation = "https://docs.rs/burn-kornia"
 categories = ["computer-vision", "science"]
-exclude = [".github/", "assets/*.gif", "assets/stn_mnist.png", "assets/*.svg", "scripts/", "tests/"]
+exclude = [".github/", "assets/*.gif", "assets/stn_mnist.png", "assets/*.svg", "scripts/", "tests/", "web/"]
 
 [dependencies]
 burn = { version = "0.22.1", default-features = false, features = ["std"] }

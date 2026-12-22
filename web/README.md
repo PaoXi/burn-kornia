@@ -1,0 +1,41 @@
+# Browser demo
+
+<https://paoxi.github.io/burn-kornia/>: tilt a card by its corners, and gradient descent learns the
+perspective transform that undoes it. It is [`examples/straighten.rs`](../examples/straighten.rs)
+compiled to WebAssembly, with Burn's WGPU backend running on WebGPU.
+
+## Build
+
+```bash
+rustup target add wasm32-unknown-unknown
+cargo install wasm-bindgen-cli --version 0.2.130 --locked
+./build.sh
+python3 -m http.server --directory dist
+```
+
+Then open <http://localhost:8000>. WebGPU works on `localhost` and over HTTPS only.
+
+The version of `wasm-bindgen-cli` must be the one in `Cargo.toml`.
+
+## Test
+
+```bash
+cargo test --release -- --ignored --nocapture
+```
+
+runs the same code natively on 60 random tilts within the range of the page, and checks that each
+one ends up straight. It needs a GPU.
+
+## Files
+
+- `src/lib.rs`: the optimization.
+- `src/browser.rs`: the JavaScript bindings.
+- `index.html`: the page.
+
+Two things differ from native code. The device must be created with
+`Device::wgpu_options().init_async()`, and results must be read with `into_data_async`, because a
+browser cannot block while it waits for the GPU. In `burn-kornia` itself, `canny` and
+`get_tps_transform` read a result back while they run, so they do not work in a browser yet.
+
+The page is published by [`pages.yml`](../.github/workflows/pages.yml) on every push to `main` that
+changes it or the library.

@@ -1,0 +1,272 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Straighten the card: burn-kornia</title>
+<meta name="description" content="Tilt a card and watch gradient descent learn the perspective transform that undoes it, in Rust, on your GPU, in the browser.">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><path d='M3 2l11 2-2 10-10-1z' fill='%23ff7a3d'/></svg>">
+<style>
+  :root {
+    color-scheme: dark;
+    --ink: #0d1117; --paper: #f6f1e7; --muted: #a8a4b5; --line: #30333f;
+    --orange: #ff7a3d; --yellow: #ffd166;
+    --mono: ui-monospace, "JetBrains Mono", "SF Mono", Menlo, Consolas, monospace;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0 auto; padding: 2.5rem clamp(1rem, 4vw, 3rem) 3rem; max-width: 70rem;
+    background: var(--ink); color: var(--paper);
+    font: 1rem/1.55 system-ui, sans-serif;
+  }
+  h1 { margin: 0 0 .5rem; font-size: clamp(1.75rem, 4vw, 2.5rem); line-height: 1.15; text-wrap: balance; }
+  p { margin: 0; max-width: 62ch; }
+  a { color: var(--yellow); }
+  :focus-visible { outline: 2px solid var(--yellow); outline-offset: 3px; }
+
+  .panels { display: grid; grid-template-columns: 1fr 1fr; gap: 1.5rem; margin: 2rem 0 1.25rem; }
+  figure { margin: 0; min-width: 0; }
+  figcaption { margin-top: .6rem; color: var(--muted); font-size: .9rem; }
+  figcaption b { color: var(--paper); font-weight: 600; }
+  .stage { position: relative; aspect-ratio: 1; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; touch-action: pan-y; }
+  .stage canvas, .stage svg { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+  .stage svg { pointer-events: none; }
+  #outline { fill: none; stroke: var(--yellow); stroke-width: 2; stroke-dasharray: 7 5; vector-effect: non-scaling-stroke; }
+  .corner {
+    position: absolute; width: 44px; height: 44px; margin: -22px 0 0 -22px; padding: 0;
+    border: 0; border-radius: 50%; background: none; cursor: grab; touch-action: none;
+  }
+  .corner::after { content: ""; position: absolute; inset: 13px; border-radius: 50%; background: var(--orange); border: 2px solid var(--paper); }
+  .corner:active { cursor: grabbing; }
+  .corner:focus-visible { outline-offset: -8px; }
+
+  .controls { display: flex; flex-wrap: wrap; align-items: center; gap: .75rem; }
+  .controls button { font: inherit; font-weight: 600; padding: .6rem 1.2rem; min-height: 44px; border-radius: 6px; cursor: pointer; border: 1px solid var(--line); background: none; color: inherit; }
+  .controls button:hover { border-color: var(--muted); }
+  .controls #run { background: var(--orange); border-color: var(--orange); color: #1a0d06; min-width: 8.5rem; }
+  .controls #run:hover { background: #ff9360; }
+  button:disabled { opacity: .5; cursor: default; }
+  #status { color: var(--muted); font-variant-numeric: tabular-nums; }
+
+  .detail { display: grid; grid-template-columns: auto 1fr; gap: 1.5rem 3rem; align-items: center; margin-top: 2.25rem; padding-top: 1.75rem; border-top: 1px solid var(--line); }
+  #matrix { display: grid; grid-template-columns: repeat(3, 4.6rem); gap: .3rem 0; padding: .4rem .6rem; border-inline: 2px solid var(--muted); font: .95rem var(--mono); text-align: right; font-variant-numeric: tabular-nums; }
+  .detail p + p, #unsupported p + p { margin-top: .6rem; }
+  #unsupported { margin-top: 2rem; padding: 1.25rem 1.5rem; border: 1px solid var(--orange); border-radius: 6px; }
+  #unsupported img { display: block; max-width: 100%; margin-top: 1rem; }
+  #unsupported code { font: .9em var(--mono); overflow-wrap: anywhere; }
+  [hidden] { display: none !important; }
+  @media (max-width: 40rem) {
+    body { padding-top: 1.5rem; }
+    .panels { gap: .75rem; margin-top: 1.25rem; }
+    .detail { grid-template-columns: 1fr; justify-items: start; }
+  }
+</style>
+</head>
+<body>
+<header>
+  <h1>Straighten the card</h1>
+  <p>Drag the corners to tilt the card, then press Straighten. Gradient descent learns the
+  perspective transform that undoes the tilt. It is Rust, running on your GPU in this page.</p>
+</header>
+
+<main id="demo">
+  <div class="panels">
+    <figure>
+      <div class="stage" id="stage">
+        <canvas id="input" width="512" height="512" role="img" aria-label="The tilted card"></canvas>
+        <svg viewBox="-1 -1 2 2" aria-hidden="true"><polygon id="outline" points=""/></svg>
+      </div>
+      <figcaption><b>Input.</b> The dashed outline is where the learned transform expects the card.</figcaption>
+    </figure>
+    <figure>
+      <div class="stage">
+        <canvas id="output" width="256" height="256" role="img" aria-label="The card after the learned transform"></canvas>
+      </div>
+      <figcaption><b>Output.</b> The input after the learned transform.</figcaption>
+    </figure>
+  </div>
+  <div class="controls">
+    <button id="run" disabled>Straighten</button>
+    <button id="random" disabled>Random tilt</button>
+    <span id="status" role="status">Loading…</span>
+  </div>
+</main>
+
+<section id="unsupported" hidden>
+  <p id="reason"></p>
+  <p>This is what the demo does. To run it on your own machine, clone the repository and use
+  <code>cargo run --release --example straighten</code>.</p>
+  <img src="straighten.gif" alt="A tilted card straightens itself while gradient descent learns the transform" loading="lazy">
+</section>
+
+<section class="detail">
+  <div id="matrix" role="img" aria-label="The learned 3 by 3 matrix"></div>
+  <div>
+    <p>These 8 numbers are all that is learned (the ninth is always 1). Each step warps the input
+    with them, compares the result with the straight card, and follows the gradient of that
+    difference back through the warp.</p>
+    <p>Made with <a href="https://github.com/PaoXi/burn-kornia">burn-kornia</a>, differentiable
+    computer vision for the <a href="https://github.com/tracel-ai/burn">Burn</a> framework.
+    <a href="https://github.com/PaoXi/burn-kornia/blob/main/web/src/lib.rs">Source of this demo</a>.</p>
+  </div>
+</section>
+
+<script type="module">
+const $ = (id) => document.getElementById(id);
+const CARD = [-0.656, -0.75, 0.656, -0.75, 0.656, 0.75, -0.656, 0.75]; // same as in lib.rs
+const REACH = 0.25; // how far a corner can be dragged; tests/converges.rs covers this range
+const NAMES = ["Top left", "Top right", "Bottom right", "Bottom left"];
+const IDENTITY = [1, 0, 0, 0, 1, 0, 0, 0];
+
+let corners = [-0.42, -0.88, 0.8, -0.58, 0.62, 0.84, -0.86, 0.6];
+let running = false;
+let tiltChanged = true;
+let wake = () => {};
+
+function unsupported(reason) {
+  $("demo").hidden = true;
+  $("reason").textContent = reason;
+  $("unsupported").hidden = false;
+}
+
+const limit = (i, v) => Math.min(CARD[i] + REACH, Math.max(CARD[i] - REACH, v, -1), 1);
+
+function moveCorner(k, x, y) {
+  corners[2 * k] = limit(2 * k, x);
+  corners[2 * k + 1] = limit(2 * k + 1, y);
+  changed();
+}
+
+function changed() {
+  running = false;
+  tiltChanged = true;
+  placeCorners();
+  wake();
+}
+
+const handles = NAMES.map((name, k) => {
+  const handle = document.createElement("button");
+  handle.className = "corner";
+  handle.setAttribute("aria-label", `${name} corner, move with the arrow keys`);
+  handle.addEventListener("pointerdown", (e) => handle.setPointerCapture(e.pointerId));
+  handle.addEventListener("pointermove", (e) => {
+    if (!handle.hasPointerCapture(e.pointerId)) return;
+    const box = $("stage").getBoundingClientRect();
+    moveCorner(k, (2 * (e.clientX - box.left)) / box.width - 1, (2 * (e.clientY - box.top)) / box.height - 1);
+  });
+  handle.addEventListener("keydown", (e) => {
+    const step = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[e.key];
+    if (!step) return;
+    e.preventDefault();
+    moveCorner(k, corners[2 * k] + 0.03 * step[0], corners[2 * k + 1] + 0.03 * step[1]);
+  });
+  $("stage").append(handle);
+  return handle;
+});
+
+function placeCorners() {
+  handles.forEach((handle, k) => {
+    handle.style.left = `${50 * (corners[2 * k] + 1)}%`;
+    handle.style.top = `${50 * (corners[2 * k + 1] + 1)}%`;
+  });
+}
+
+function showMatrix(m) {
+  $("matrix").replaceChildren(
+    ...[...m, 1].map((v) => {
+      const cell = document.createElement("span");
+      cell.textContent = v.toFixed(3).replace("-", "\u2212");
+      return cell;
+    }),
+  );
+}
+
+function showOutline(c) {
+  $("outline").setAttribute("points", c.join(" "));
+}
+
+function draw(canvas, rgba) {
+  const image = new ImageData(new Uint8ClampedArray(rgba), canvas.width, canvas.height);
+  canvas.getContext("2d").putImageData(image, 0, 0);
+}
+
+async function cardPixels(size) {
+  const image = new Image();
+  image.src = "card.png";
+  await image.decode();
+  const canvas = new OffscreenCanvas(size, size);
+  const context = canvas.getContext("2d");
+  context.drawImage(image, 0, 0, size, size);
+  return new Uint8Array(context.getImageData(0, 0, size, size).data.buffer);
+}
+
+$("run").addEventListener("click", () => {
+  running = !running;
+  if (running) tiltChanged = true; // always start from the identity
+  wake();
+});
+$("random").addEventListener("click", () => {
+  corners = CARD.map((v, i) => limit(i, v + REACH * (2 * Math.random() - 1)));
+  changed();
+});
+
+// One loop makes all the calls, so that no call starts before the previous one has ended.
+async function loop(demo, steps) {
+  let step = 0;
+  for (;;) {
+    $("run").textContent = running ? "Stop" : "Straighten";
+    $("status").ariaLive = running ? "off" : "polite"; // do not read out every step
+    if (tiltChanged) {
+      tiltChanged = false;
+      step = 0;
+      const tilted = await demo.tilt(new Float32Array(corners));
+      draw($("input"), tilted);
+      // The identity matrix shows the input as it is.
+      $("output").getContext("2d").drawImage($("input"), 0, 0, 256, 256);
+      showOutline(demo.corners());
+      showMatrix(IDENTITY);
+      if (!running) $("status").textContent = "Ready";
+    } else if (running) {
+      const more = await demo.step();
+      step += 1;
+      if (tiltChanged) continue;
+      draw($("output"), demo.output());
+      showOutline(demo.corners());
+      showMatrix(demo.matrix());
+      $("status").textContent = `Step ${step} of ${steps}, loss ${demo.loss().toFixed(4)}`;
+      if (!more) {
+        running = false;
+        $("status").ariaLive = "polite";
+        const errors = Array.from(demo.corners(), (v, i) => Math.abs(v - corners[i]) * 128);
+        $("status").textContent += `. Corners are off by ${Math.max(...errors).toFixed(2)} pixels at most.`;
+      }
+      await new Promise(requestAnimationFrame);
+    } else {
+      await new Promise((resolve) => (wake = resolve));
+    }
+  }
+}
+
+async function main() {
+  placeCorners();
+  showMatrix(IDENTITY);
+  if (!navigator.gpu || !(await navigator.gpu.requestAdapter().catch(() => null))) {
+    unsupported("This demo needs WebGPU, and this browser does not offer it. Current versions of Chrome and Edge do.");
+    return;
+  }
+  try {
+    const { default: init, Demo } = await import("./pkg/burn_kornia_web.js");
+    await init();
+    const demo = await Demo.start(await cardPixels(Demo.source()));
+    $("run").disabled = $("random").disabled = false;
+    await loop(demo, Demo.steps());
+  } catch (error) {
+    console.error(error);
+    unsupported(`The demo stopped with an error: ${error.message ?? error}`);
+  }
+}
+
+main();
+</script>
+</body>
+</html>
