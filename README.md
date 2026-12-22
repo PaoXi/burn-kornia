@@ -57,11 +57,8 @@ cargo run --example augmentation_replay   # seeded augmentation with label trans
 
 ## Install
 
-Not on crates.io yet:
-
-```toml
-[dependencies]
-burn-kornia = { git = "https://github.com/PaoXi/burn-kornia" }
+```bash
+cargo add burn-kornia
 ```
 
 Requires Burn 0.22. The default features are `flex` (pure-Rust CPU) and `autodiff`; `wgpu`,
