@@ -49,11 +49,19 @@ More in [`examples/`](https://github.com/PaoXi/burn-kornia/tree/main/examples):
 
 ```bash
 cargo run --release --example straighten  # the animation above; takes a few minutes on CPU
+cargo run --release --example stn_mnist   # trains two digit classifiers; 6 minutes on CPU
 cargo run --example stn_ssim              # warp + SSIM, gradients into the affine matrix
 cargo run --example flow_warp             # dense flow warp
 cargo run --example ssim_training         # optimize an image with SSIM
 cargo run --example augmentation_replay   # seeded augmentation with label transforms
 ```
+
+`stn_mnist` trains a Spatial Transformer Network on MNIST digits rotated by up to 60 degrees. With
+a learned `warp_affine` in front, the same classifier reaches 96.7% test accuracy instead of 95.3%
+after 3 epochs (one run). Digits before (top) and after (bottom) the warp, which was never told
+which way is up:
+
+![Rotated digits, and the same digits turned mostly upright by the learned warp](https://github.com/PaoXi/burn-kornia/raw/main/assets/stn_mnist.png)
 
 ## Install
 

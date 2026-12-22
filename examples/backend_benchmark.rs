@@ -10,67 +10,20 @@
 //! Prints the median time of the forward pass alone and of forward plus backward. Each
 //! measurement ends by reading one scalar back, so queued GPU work is included.
 
-use burn::tensor::{Device, Distribution, Tensor};
+mod common;
+
+use burn::tensor::{Distribution, Tensor};
 use burn_kornia::{
     color_jitter, gaussian_blur2d, ms_ssim, photometric_loss, resize, ssim, warp_affine,
     warp_perspective, ColorJitterConfig, PaddingMode, PhotometricLossConfig, WarpOptions,
 };
+use common::select_base_device;
 use std::time::Instant;
 
 const BATCH: usize = 8;
 const SIZE: usize = 256;
 const WARMUP: usize = 5;
 const RUNS: usize = 30;
-
-fn select_base_device() -> Device {
-    let backend = std::env::var("BURN_KORNIA_BACKEND")
-        .unwrap_or_else(|_| "flex".to_string())
-        .trim()
-        .to_lowercase();
-    match backend.as_str() {
-        "" | "flex" => {
-            #[cfg(feature = "flex")]
-            {
-                Device::flex()
-            }
-            #[cfg(not(feature = "flex"))]
-            {
-                panic!("BURN_KORNIA_BACKEND=flex but crate built without `flex` feature");
-            }
-        }
-        "cuda" => {
-            #[cfg(feature = "cuda")]
-            {
-                Device::cuda(0)
-            }
-            #[cfg(not(feature = "cuda"))]
-            {
-                panic!("BURN_KORNIA_BACKEND=cuda but crate built without `cuda` feature");
-            }
-        }
-        "wgpu" => {
-            #[cfg(feature = "wgpu")]
-            {
-                Device::wgpu(burn::tensor::DeviceKind::DefaultDevice)
-            }
-            #[cfg(not(feature = "wgpu"))]
-            {
-                panic!("BURN_KORNIA_BACKEND=wgpu but crate built without `wgpu` feature");
-            }
-        }
-        "cpu" => {
-            #[cfg(feature = "cpu")]
-            {
-                Device::cpu()
-            }
-            #[cfg(not(feature = "cpu"))]
-            {
-                panic!("BURN_KORNIA_BACKEND=cpu but crate built without `cpu` feature");
-            }
-        }
-        other => panic!("unsupported BURN_KORNIA_BACKEND={other}; expected flex|cuda|wgpu|cpu"),
-    }
-}
 
 fn sync(t: Tensor<1>) {
     let value = t.into_data().try_to_vec::<f32>().unwrap()[0];
