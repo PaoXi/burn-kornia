@@ -9,6 +9,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 - `get_perspective_transform`: homography from four point pairs, with gradients to the points.
 - `random_perspective`: seeded perspective distortion, matching Kornia's `RandomPerspective`.
+- Thin-plate splines: `get_tps_transform`, `warp_points_tps` and `warp_image_tps`.
 - `elastic_transform2d`, and `random_elastic_transform` with a seed.
 - `canny` edge detection, with a differentiable gradient magnitude.
 - `random_mixup` and `random_cutmix`, which return each image's partner and label weight.

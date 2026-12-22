@@ -74,6 +74,7 @@ Images are `[N, C, H, W]` tensors of `f32`. The SSIM losses expect values in `[0
 | `warp_perspective(image, matrix [N,3,3], out_hw, options)` | gradients to image and matrix |
 | `get_perspective_transform(points_src, points_dst)` | homography from 4 point pairs `[N,4,2]`, gradients to the points |
 | `remap(image, grid [N,H,W,2], options)` | gradients to image and grid |
+| `get_tps_transform`, `warp_points_tps`, `warp_image_tps` | thin-plate spline from point pairs, gradients to the points |
 | `elastic_transform2d(image, noise, options)` | smooth non-rigid deformation, gradients to image and noise |
 | `resize(image, out_hw, options)` | clamps at the image edge |
 | `crop`, `flip`, `rot90` | |
@@ -120,7 +121,7 @@ sequence of operations to the whole batch, with separate parameters for each ima
 
 `tests/kornia_parity.rs` checks outputs and gradients against PyTorch 2.16 and Kornia 0.9.2 for
 the warps, `remap`, `resize`, `gaussian_blur2d`, `sobel`, `canny`, `rgb_to_gray`, `flip`, `rot90`, `psnr`,
-`ssim_map`, `get_perspective_transform`, `elastic_transform2d`, `random_affine` and `random_perspective`.
+`ssim_map`, `get_perspective_transform`, the thin-plate splines, `elastic_transform2d`, `random_affine` and `random_perspective`.
 
 Known differences, including functions that share a name but not a convention:
 

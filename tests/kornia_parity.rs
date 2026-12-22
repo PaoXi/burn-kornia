@@ -7,10 +7,10 @@ mod common;
 
 use burn::tensor::Tensor;
 use burn_kornia::{
-    canny, crop, elastic_transform2d, flip, gaussian_blur2d, get_perspective_transform, psnr,
-    random_affine, random_perspective, remap, resize, rgb_to_gray, rot90, sobel, ssim_map,
-    warp_affine, warp_perspective, CannyOptions, ElasticOptions, FlipAxis, PaddingMode,
-    RandomAffineConfig, RandomPerspectiveConfig, WarpOptions,
+    canny, crop, elastic_transform2d, flip, gaussian_blur2d, get_perspective_transform,
+    get_tps_transform, psnr, random_affine, random_perspective, remap, resize, rgb_to_gray, rot90,
+    sobel, ssim_map, warp_affine, warp_image_tps, warp_perspective, CannyOptions, ElasticOptions,
+    FlipAxis, PaddingMode, RandomAffineConfig, RandomPerspectiveConfig, WarpOptions,
 };
 use common::{assert_close, autodiff_device, tensor3_on, tensor4_on, to_vec};
 use serde_json::Value;
@@ -161,22 +161,18 @@ fn warp_perspective_matches_kornia() {
     });
 }
 
-#[test]
-fn get_perspective_transform_matches_kornia() {
+/// Compare a function of two point sets `[N, K, 2]`, which are not images.
+fn check_points(op: &str, rtol: f32, run: impl Fn(Tensor<3>, Tensor<3>) -> Tensor<3>) {
     let root: Value = serde_json::from_str(include_str!("fixtures/kornia.json")).unwrap();
     let cases = root["cases"].as_array().unwrap().iter();
     let mut count = 0;
-    for case in cases.filter(|c| c["op"] == "get_perspective_transform") {
-        let points = |name: &str| {
-            let v = &case["inputs"][name];
-            tensor3_on(&floats(v), shape(v), &autodiff_device()).require_grad()
-        };
-        let (src, dst) = (points("points_src"), points("points_dst"));
-        let out = get_perspective_transform(src.clone(), dst.clone());
-        let ctx = format!("get_perspective_transform {}", case["params"]);
-        // Entries in pixels are larger than image values, so the tolerance is relative too.
+    for case in cases.filter(|c| c["op"] == op) {
+        let (src, dst) = (points(case, "points_src"), points(case, "points_dst"));
+        let out = run(src.clone(), dst.clone());
+        let ctx = format!("{op} {}", case["params"]);
+        // Entries can be larger than image values, so the tolerance is relative too.
         let expected = floats(&case["output"]);
-        assert_close(&to_vec(&out), &expected, FORWARD_ATOL, 1e-4, &ctx);
+        assert_close(&to_vec(&out), &expected, FORWARD_ATOL, rtol, &ctx);
         let w = &case["weight"];
         let weight = tensor3_on(&floats(w), shape(w), &autodiff_device());
         let grads = (out * weight).sum().backward();
@@ -184,7 +180,51 @@ fn get_perspective_transform_matches_kornia() {
         check_grad(case, "points_dst", to_vec(&dst.grad(&grads).unwrap()), &ctx);
         count += 1;
     }
-    assert_eq!(count, 3);
+    assert!(count > 1, "expected several cases of {op}");
+}
+
+fn points(case: &Value, name: &str) -> Tensor<3> {
+    let v = &case["inputs"][name];
+    tensor3_on(&floats(v), shape(v), &autodiff_device()).require_grad()
+}
+
+#[test]
+fn get_perspective_transform_matches_kornia() {
+    check_points("get_perspective_transform", 1e-4, get_perspective_transform);
+}
+
+#[test]
+fn get_tps_transform_matches_kornia() {
+    // f32 kernels of points in pixels, against f64 in Kornia: 3e-4 is a small part of a pixel.
+    check_points("get_tps_transform", 3e-4, |src, dst| {
+        let (kernel, affine) = get_tps_transform(src, dst);
+        Tensor::cat(vec![kernel, affine], 1)
+    });
+}
+
+#[test]
+fn warp_image_tps_matches_kornia() {
+    let root: Value = serde_json::from_str(include_str!("fixtures/kornia.json")).unwrap();
+    let cases = root["cases"].as_array().unwrap().iter();
+    let mut count = 0;
+    for case in cases.filter(|c| c["op"] == "warp_image_tps") {
+        let ctx = format!("warp_image_tps {}", case["params"]);
+        let image = input4(case, "image");
+        let (src, dst) = (points(case, "points_src"), points(case, "points_dst"));
+        let (kernel, affine) = get_tps_transform(src.clone(), dst.clone());
+        let hw = (image.dims()[2], image.dims()[3]);
+        let options = options(&case["params"]);
+        let out = warp_image_tps(image.clone(), src.clone(), kernel, affine, hw, options);
+        check_forward(case, &out, &ctx);
+        let w = &case["weight"];
+        let weight = tensor4_on(&floats(w), shape(w), &autodiff_device());
+        let grads = (out * weight).sum().backward();
+        check_grad(case, "image", to_vec(&image.grad(&grads).unwrap()), &ctx);
+        check_grad(case, "points_src", to_vec(&src.grad(&grads).unwrap()), &ctx);
+        check_grad(case, "points_dst", to_vec(&dst.grad(&grads).unwrap()), &ctx);
+        count += 1;
+    }
+    assert_eq!(count, 2);
 }
 
 #[test]

@@ -295,6 +295,36 @@ for image, name in ((SMOOTH, "rgb"), (SMOOTH[:, :1], "gray")):
             hysteresis=hysteresis,
         )
 
+CENTERS = torch.cat([SQUARE.expand(2, 4, 2) * 0.9, 0.8 * torch.rand(2, 3, 2) - 0.4], 1)
+MOVED = CENTERS + 0.3 * torch.rand(2, 7, 2) - 0.15
+
+
+def tps_ref(image, src, dst, align=False, padding="zeros"):
+    # Fitting and warping in one go, so that the gradients cover the linear solve.
+    kernel, affine = kornia.geometry.transform.get_tps_transform(src, dst)
+    return kornia.geometry.transform.warp_image_tps(image, src, kernel, affine, align, padding)
+
+
+for padding, align in (("zeros", False), ("border", True)):
+    case(
+        "warp_image_tps",
+        "kornia.geometry.transform.get_tps_transform + warp_image_tps",
+        lambda image, src, dst, align=align, padding=padding: tps_ref(
+            image, src, dst, align, padding
+        ),
+        {"image": IMAGE, "points_src": CENTERS, "points_dst": MOVED},
+        padding=padding,
+        align_corners=align,
+    )
+for name, scale in (("normalized", 1.0), ("pixels", 100.0)):
+    case(
+        "get_tps_transform",
+        "kornia.geometry.transform.get_tps_transform (kernel and affine weights)",
+        lambda src, dst: torch.cat(kornia.geometry.transform.get_tps_transform(src, dst), 1),
+        {"points_src": CENTERS.double() * scale, "points_dst": MOVED.double() * scale},
+        points=name,
+    )
+
 out = Path(__file__).with_name("kornia.json")
 out.write_text(
     json.dumps(

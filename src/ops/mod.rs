@@ -8,6 +8,7 @@ mod geometric;
 pub(crate) mod grid;
 mod homography;
 mod resize;
+mod tps;
 mod warp;
 
 pub use canny::{canny, CannyOptions};
@@ -18,4 +19,5 @@ pub use geometric::{crop, flip, rot90};
 pub use homography::get_perspective_transform;
 pub(crate) use homography::host_perspective_transform;
 pub use resize::resize;
+pub use tps::{get_tps_transform, warp_image_tps, warp_points_tps};
 pub use warp::{remap, warp_affine, warp_perspective};
