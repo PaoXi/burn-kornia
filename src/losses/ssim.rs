@@ -1,7 +1,6 @@
 //! Differentiable structural similarity (SSIM) loss.
 
-use burn::tensor::module::conv2d;
-use burn::tensor::ops::ConvOptions;
+use crate::ops::filters::GaussianFilter;
 use burn::tensor::{Int, Tensor, TensorData};
 
 /// Unit-range SSIM stabilization constant `C1 = 0.01^2`.
@@ -42,43 +41,6 @@ pub(crate) fn validate_ssim_inputs(
     );
 }
 
-/// Build a normalized 2D Gaussian depthwise kernel of shape `[C, 1, k, k]` on `device`.
-///
-/// 1D weights `w_i = exp(-((i - (k-1)/2)^2) / (2 sigma^2))` are normalized to sum 1;
-/// the 2D kernel is their outer product (which sums to 1) and is replicated for every
-/// channel so it can be used with a depthwise convolution (`groups = C`).
-pub(crate) fn gaussian_kernel(
-    channels: usize,
-    window_size: usize,
-    sigma: f32,
-    device: &burn::tensor::Device,
-) -> Tensor<4> {
-    let k = window_size;
-    let center = (k as f32 - 1.0) / 2.0;
-    let mut w1 = Vec::with_capacity(k);
-    let mut sum = 0.0f64;
-    for i in 0..k {
-        let d = i as f32 - center;
-        let v = (-(d * d) / (2.0 * sigma * sigma)).exp();
-        w1.push(v);
-        sum += v as f64;
-    }
-    for v in w1.iter_mut() {
-        *v = (*v as f64 / sum) as f32;
-    }
-    let mut kernel = vec![0.0f32; k * k];
-    for y in 0..k {
-        for x in 0..k {
-            kernel[y * k + x] = w1[y] * w1[x];
-        }
-    }
-    let mut data = Vec::with_capacity(channels * k * k);
-    for _ in 0..channels {
-        data.extend_from_slice(&kernel);
-    }
-    Tensor::<4>::from_data(TensorData::new(data, [channels, 1, k, k]), device)
-}
-
 /// Extend dimension `dim` by `pad` on both sides, mirroring around the edge pixels.
 ///
 /// Unlike `PadMode::Reflect`, this accepts any `pad`, including `pad >= size`, which
@@ -98,37 +60,23 @@ fn reflect_pad(x: Tensor<4>, dim: usize, pad: usize) -> Tensor<4> {
     x.select(dim, indices)
 }
 
-/// Apply the depthwise Gaussian filter with reflect padding and stride 1.
-///
-/// Preserves the `[N, C, H, W]` shape of `x`.
-pub(crate) fn gaussian_filter(
-    x: Tensor<4>,
-    kernel: &Tensor<4>,
-    pad: usize,
-    groups: usize,
-) -> Tensor<4> {
-    let padded = reflect_pad(reflect_pad(x, 2, pad), 3, pad);
-    conv2d(
-        padded,
-        kernel.clone(),
-        None,
-        ConvOptions::new([1, 1], [0, 0], [1, 1], groups),
-    )
+/// Gaussian-weighted local mean with reflect padding, which keeps the shape of `x`.
+pub(crate) fn local_mean(x: Tensor<4>, filter: &GaussianFilter, pad: usize) -> Tensor<4> {
+    filter.apply(reflect_pad(reflect_pad(x, 2, pad), 3, pad))
 }
 
-/// Compute the per-pixel SSIM map given a prebuilt depthwise Gaussian kernel and pad.
-pub(crate) fn ssim_map_with_kernel(
+/// Compute the per-pixel SSIM map given a prebuilt Gaussian filter and its padding.
+fn ssim_map_with_filter(
     pred: Tensor<4>,
     target: Tensor<4>,
-    kernel: &Tensor<4>,
+    filter: &GaussianFilter,
     pad: usize,
-    groups: usize,
 ) -> Tensor<4> {
-    let mu_x = gaussian_filter(pred.clone(), kernel, pad, groups);
-    let mu_y = gaussian_filter(target.clone(), kernel, pad, groups);
-    let mu_x2 = gaussian_filter(pred.clone() * pred.clone(), kernel, pad, groups);
-    let mu_y2 = gaussian_filter(target.clone() * target.clone(), kernel, pad, groups);
-    let mu_xy = gaussian_filter(pred * target, kernel, pad, groups);
+    let mu_x = local_mean(pred.clone(), filter, pad);
+    let mu_y = local_mean(target.clone(), filter, pad);
+    let mu_x2 = local_mean(pred.clone() * pred.clone(), filter, pad);
+    let mu_y2 = local_mean(target.clone() * target.clone(), filter, pad);
+    let mu_xy = local_mean(pred * target, filter, pad);
 
     let mu_x_sq = mu_x.clone() * mu_x.clone();
     let mu_y_sq = mu_y.clone() * mu_y.clone();
@@ -192,9 +140,7 @@ pub fn ssim(pred: Tensor<4>, target: Tensor<4>, window_size: usize, sigma: f32) 
 /// or `sigma <= 0` / non-finite.
 pub fn ssim_map(pred: Tensor<4>, target: Tensor<4>, window_size: usize, sigma: f32) -> Tensor<4> {
     validate_ssim_inputs("ssim_map", &pred, &target, window_size, sigma);
-    let dims = pred.dims();
-    let channels = dims[1];
-    let device = pred.device();
-    let kernel = gaussian_kernel(channels, window_size, sigma, &device);
-    ssim_map_with_kernel(pred, target, &kernel, window_size / 2, channels)
+    let window = (window_size, window_size);
+    let filter = GaussianFilter::new(window, (sigma, sigma), pred.dims()[1], &pred.device());
+    ssim_map_with_filter(pred, target, &filter, window_size / 2)
 }

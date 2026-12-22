@@ -4,7 +4,8 @@ use burn::tensor::module::avg_pool2d;
 use burn::tensor::ops::AvgPoolOptions;
 use burn::tensor::Tensor;
 
-use super::ssim::{gaussian_filter, gaussian_kernel, validate_ssim_inputs, C1, C2};
+use super::ssim::{local_mean, validate_ssim_inputs, C1, C2};
+use crate::ops::filters::GaussianFilter;
 
 /// Standard 5-scale MS-SSIM weights.
 const MS_SSIM_WEIGHTS: [f32; 5] = [0.0448, 0.2856, 0.3001, 0.2363, 0.1333];
@@ -62,9 +63,9 @@ pub fn ms_ssim(pred: Tensor<4>, target: Tensor<4>, window_size: usize, sigma: f3
         h,
         w
     );
-    let channels = dims[1];
     let device = pred.device();
-    let kernel = gaussian_kernel(channels, window_size, sigma, &device);
+    let window = (window_size, window_size);
+    let filter = GaussianFilter::new(window, (sigma, sigma), dims[1], &device);
     let pad = window_size / 2;
     let pool_opts = AvgPoolOptions::new([2, 2]).with_stride([2, 2]);
 
@@ -73,11 +74,11 @@ pub fn ms_ssim(pred: Tensor<4>, target: Tensor<4>, window_size: usize, sigma: f3
     let mut ms = Tensor::<1>::ones([1], &device);
 
     for scale in 0..5 {
-        let mu_x = gaussian_filter(x.clone(), &kernel, pad, channels);
-        let mu_y = gaussian_filter(y.clone(), &kernel, pad, channels);
-        let mu_x2 = gaussian_filter(x.clone() * x.clone(), &kernel, pad, channels);
-        let mu_y2 = gaussian_filter(y.clone() * y.clone(), &kernel, pad, channels);
-        let mu_xy = gaussian_filter(x.clone() * y.clone(), &kernel, pad, channels);
+        let mu_x = local_mean(x.clone(), &filter, pad);
+        let mu_y = local_mean(y.clone(), &filter, pad);
+        let mu_x2 = local_mean(x.clone() * x.clone(), &filter, pad);
+        let mu_y2 = local_mean(y.clone() * y.clone(), &filter, pad);
+        let mu_xy = local_mean(x.clone() * y.clone(), &filter, pad);
 
         let mu_x_sq = mu_x.clone() * mu_x.clone();
         let mu_y_sq = mu_y.clone() * mu_y.clone();

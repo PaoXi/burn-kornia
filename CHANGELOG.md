@@ -13,6 +13,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Changed
 
+- `ssim`, `ms_ssim`, `photometric_loss` and `gaussian_blur2d` filter in two one-dimensional passes.
 - **Breaking:** `random_affine`, `color_jitter`, `random_erasing` and `rand_augment` draw separate
   parameters for each image and return them as a `Vec` with one entry per image. Set the new
   `same_on_batch` config field for the previous behaviour. The first image of a batch keeps the

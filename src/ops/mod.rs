@@ -1,7 +1,7 @@
 //! Differentiable vision operations on `[N, C, H, W]` tensors.
 
 mod color;
-mod filters;
+pub(crate) mod filters;
 mod geometric;
 pub(crate) mod grid;
 mod homography;

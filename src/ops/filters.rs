@@ -33,6 +33,40 @@ fn depthwise_weight(kernel: &[f32], kh: usize, kw: usize, c: usize, device: &Dev
     Tensor::<4>::from_data(TensorData::new(data, [c, 1, kh, kw]), device)
 }
 
+/// A Gaussian filter as two depthwise passes, vertical then horizontal.
+///
+/// Gives the same result as one pass with the outer product of the two kernels, with
+/// `kh + kw` instead of `kh * kw` multiplications per pixel.
+pub(crate) struct GaussianFilter {
+    vertical: Tensor<4>,
+    horizontal: Tensor<4>,
+}
+
+impl GaussianFilter {
+    pub(crate) fn new(
+        (kh, kw): (usize, usize),
+        sigma: (f32, f32),
+        channels: usize,
+        device: &Device,
+    ) -> Self {
+        Self {
+            vertical: depthwise_weight(&gaussian_1d(kh, sigma.0), kh, 1, channels, device),
+            horizontal: depthwise_weight(&gaussian_1d(kw, sigma.1), 1, kw, channels, device),
+        }
+    }
+
+    /// Filter an image that is already padded, without padding it further.
+    pub(crate) fn apply(&self, padded: Tensor<4>) -> Tensor<4> {
+        [&self.vertical, &self.horizontal]
+            .into_iter()
+            .fold(padded, |x, weight| {
+                let groups = weight.dims()[0];
+                let options = ConvOptions::new([1, 1], [0, 0], [1, 1], groups);
+                conv2d(x, weight.clone(), None, options)
+            })
+    }
+}
+
 /// Shape validation shared by all filters: every dimension must be > 0.
 fn assert_non_empty(name: &str, image: &Tensor<4>) {
     let dims = image.dims();
@@ -42,15 +76,15 @@ fn assert_non_empty(name: &str, image: &Tensor<4>) {
     );
 }
 
-/// Apply a separable-equivalent 2D Gaussian blur with depthwise convolution.
+/// Apply a 2D Gaussian blur to each channel.
 ///
 /// The Gaussian kernel is the normalized outer product of two 1D Gaussian
 /// kernels with standard deviations `sigma.0` (height) and `sigma.1` (width).
 /// For kernel coordinate `i in 0..k`, the 1D weight is
 /// `exp(-((i - (k - 1)/2)^2) / (2 * sigma^2))` normalized to sum to 1. Both
 /// kernel dimensions must be odd and positive; `sigma` values must be finite
-/// and `> 0`. The input is padded with `padding` before a `groups = C`
-/// depthwise convolution so the output keeps the input spatial size.
+/// and `> 0`. The input is padded with `padding`, so the output keeps the
+/// input spatial size, and filtered in two one-dimensional passes.
 ///
 /// Padding is applied to the height and width dimensions only (matching the
 /// `kh/2` and `kw/2` halves of the kernel), using `PaddingMode::Zeros`
@@ -102,25 +136,9 @@ pub fn gaussian_blur2d(
     assert_non_empty("gaussian_blur2d", &image);
     let c = dims[1];
 
-    let wh = gaussian_1d(kh, sigma.0);
-    let ww = gaussian_1d(kw, sigma.1);
-    let mut kernel = Vec::with_capacity(kh * kw);
-    for y in 0..kh {
-        for x in 0..kw {
-            kernel.push(wh[y] * ww[x]);
-        }
-    }
-
-    let weight = depthwise_weight(&kernel, kh, kw, c, &image.device());
-    let pad_h = kh / 2;
-    let pad_w = kw / 2;
-    let padded = image.pad([(pad_h, pad_h), (pad_w, pad_w)], padding.to_burn_pad_mode());
-    conv2d(
-        padded,
-        weight,
-        None,
-        ConvOptions::new([1, 1], [0, 0], [1, 1], c),
-    )
+    let filter = GaussianFilter::new(kernel_size, sigma, c, &image.device());
+    let (pad_h, pad_w) = (kh / 2, kw / 2);
+    filter.apply(image.pad([(pad_h, pad_h), (pad_w, pad_w)], padding.to_burn_pad_mode()))
 }
 
 /// Apply a 3x3 Sobel filter with edge-replicating (`Border`) padding.
