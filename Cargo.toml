@@ -10,7 +10,7 @@ readme = "README.md"
 repository = "https://github.com/PaoXi/burn-kornia"
 documentation = "https://docs.rs/burn-kornia"
 categories = ["computer-vision", "science"]
-exclude = [".github/", "scripts/", "tests/"]
+exclude = [".github/", "assets/*.gif", "assets/*.svg", "scripts/", "tests/"]
 
 [dependencies]
 burn = { version = "0.22.1", default-features = false, features = ["std"] }
@@ -29,6 +29,7 @@ wgpu = ["burn/wgpu"]
 cuda = ["burn/cuda", "dep:llvm-sys"]
 
 [dev-dependencies]
+image = { version = "0.25", default-features = false, features = ["gif", "png"] }
 serde_json = "1.0"
 
 [lints.clippy]

@@ -1,20 +1,26 @@
-//! Device-selectable micro-benchmark for CPU/Flex, CUDA, and WGPU backends.
+//! Time operations on a batch of 8 RGB 256x256 images.
 //!
-//! Select the backend with `BURN_KORNIA_BACKEND` (`flex`, `cuda`, `wgpu`, `cpu`; default
-//! `flex`). The corresponding crate feature must be enabled at compile time, e.g.:
+//! Select the backend with `BURN_KORNIA_BACKEND` (`flex`, `wgpu`, `cuda` or `cpu`) and enable
+//! the matching feature:
 //!
 //! ```bash
-//! BURN_KORNIA_BACKEND=cuda cargo run --release --features cuda --example backend_benchmark
+//! BURN_KORNIA_BACKEND=wgpu cargo run --release --features wgpu --example backend_benchmark
 //! ```
 //!
-//! Prints forward/backward milliseconds per op for `warp_affine`, `gaussian_blur2d`, and
-//! `ssim`. Uses only `std::time::Instant` (no extra dependencies).
+//! Prints the median time of the forward pass alone and of forward plus backward. Each
+//! measurement ends by reading one scalar back, so queued GPU work is included.
 
-use burn::tensor::{Device, Tensor, TensorData};
-use burn_kornia::losses::ssim;
-use burn_kornia::ops::{gaussian_blur2d, warp_affine};
-use burn_kornia::{PaddingMode, WarpOptions};
+use burn::tensor::{Device, Distribution, Tensor};
+use burn_kornia::{
+    color_jitter, gaussian_blur2d, ms_ssim, photometric_loss, resize, ssim, warp_affine,
+    warp_perspective, ColorJitterConfig, PaddingMode, PhotometricLossConfig, WarpOptions,
+};
 use std::time::Instant;
+
+const BATCH: usize = 8;
+const SIZE: usize = 256;
+const WARMUP: usize = 5;
+const RUNS: usize = 30;
 
 fn select_base_device() -> Device {
     let backend = std::env::var("BURN_KORNIA_BACKEND")
@@ -66,134 +72,79 @@ fn select_base_device() -> Device {
     }
 }
 
-fn data4(n: usize, c: usize, h: usize, w: usize) -> Tensor<4> {
-    let len = n * c * h * w;
-    let vals: Vec<f32> = (0..len).map(|i| ((i * 37 % 101) as f32) / 101.0).collect();
-    let device = select_base_device();
-    Tensor::from_data(TensorData::new(vals, [n, c, h, w]), &device)
+fn sync(t: Tensor<1>) {
+    let value = t.into_data().try_to_vec::<f32>().unwrap()[0];
+    assert!(value.is_finite());
+}
+
+fn median_ms(mut run: impl FnMut()) -> f64 {
+    let mut times: Vec<f64> = (0..WARMUP + RUNS)
+        .map(|_| {
+            let start = Instant::now();
+            run();
+            start.elapsed().as_secs_f64() * 1e3
+        })
+        .skip(WARMUP)
+        .collect();
+    times.sort_by(f64::total_cmp);
+    times[RUNS / 2]
+}
+
+/// `op` reduces its result to a scalar; gradients are taken with respect to the image.
+fn bench(name: &str, image: &Tensor<4>, op: impl Fn(Tensor<4>) -> Tensor<1>) {
+    let forward = median_ms(|| sync(op(image.clone().inner())));
+    let train = median_ms(|| {
+        let x = image.clone().detach().require_grad();
+        let grads = op(x.clone()).backward();
+        sync(x.grad(&grads).unwrap().sum());
+    });
+    println!("| `{name}` | {forward:.2} | {train:.2} |");
 }
 
 fn main() {
-    let backend = std::env::var("BURN_KORNIA_BACKEND")
-        .unwrap_or_else(|_| "flex".to_string())
-        .trim()
-        .to_lowercase();
-    let backend = if backend.is_empty() {
-        "flex".to_string()
-    } else {
-        backend
-    };
-    println!("backend_benchmark: backend={backend}, warmup=2, timed=5 iterations per op");
+    let device = select_base_device().autodiff();
+    let shape = [BATCH, 3, SIZE, SIZE];
+    let image = Tensor::<4>::random(shape, Distribution::Default, &device);
+    let hw = (SIZE, SIZE);
+    // Operands must live on the same kind of device (plain or autodiff) as the image.
+    let on = |x: &Tensor<4>| x.device();
+    let target = |x: &Tensor<4>| Tensor::<4>::ones(shape, &on(x)) * 0.5;
 
-    // warp_affine [1,3,32,32]
-    {
-        let device = select_base_device().autodiff();
-        let image = Tensor::<4>::from_data(
-            TensorData::new(
-                (0..3 * 32 * 32)
-                    .map(|i| ((i * 37 % 101) as f32) / 101.0)
-                    .collect::<Vec<f32>>(),
-                [1, 3, 32, 32],
-            ),
-            &device,
+    println!("| Operation | Forward (ms) | Forward + backward (ms) |");
+    println!("|---|---|---|");
+    bench("warp_affine", &image, |x| {
+        let m = Tensor::<3>::from_floats([[[0.9, 0.2, 0.05], [-0.2, 0.9, -0.03]]], &on(&x))
+            .expand([BATCH, 2, 3]);
+        warp_affine(x, m, hw, WarpOptions::new()).mean()
+    });
+    bench("warp_perspective", &image, |x| {
+        let m = Tensor::<3>::from_floats(
+            [[[0.9, 0.2, 0.05], [-0.2, 0.9, -0.03], [0.1, 0.05, 1.0]]],
+            &on(&x),
         )
-        .require_grad();
-        let affine = Tensor::<3>::from_floats([[[1.0f32, 0.0, 0.05], [0.0, 1.0, -0.03]]], &device)
-            .require_grad();
-        let mut fwd = 0.0f64;
-        let mut bwd = 0.0f64;
-        for it in 0..7 {
-            let t0 = Instant::now();
-            let warped = warp_affine(
-                image.clone(),
-                affine.clone(),
-                (32, 32),
-                WarpOptions::default(),
-            );
-            let _ = warped.to_data();
-            if it >= 2 {
-                fwd += t0.elapsed().as_secs_f64();
-            }
-            let t1 = Instant::now();
-            let loss = warped.sum();
-            let grads = loss.backward();
-            let _ = image.grad(&grads).expect("image grad");
-            let _ = affine.grad(&grads).expect("affine grad");
-            if it >= 2 {
-                bwd += t1.elapsed().as_secs_f64();
-            }
-        }
-        println!(
-            "warp_affine [1,3,32,32]:      forward {:.3} ms/op, backward {:.3} ms/op",
-            fwd / 5.0 * 1000.0,
-            bwd / 5.0 * 1000.0
-        );
-    }
-
-    // gaussian_blur2d [1,3,32,32]
-    {
-        let device = select_base_device().autodiff();
-        let image = Tensor::<4>::from_data(
-            TensorData::new(
-                (0..3 * 32 * 32)
-                    .map(|i| ((i * 37 % 101) as f32) / 101.0)
-                    .collect::<Vec<f32>>(),
-                [1, 3, 32, 32],
-            ),
-            &device,
-        )
-        .require_grad();
-        let mut fwd = 0.0f64;
-        let mut bwd = 0.0f64;
-        for it in 0..7 {
-            let t0 = Instant::now();
-            let blurred =
-                gaussian_blur2d(image.clone(), (5, 5), (1.0, 1.0), PaddingMode::Reflection);
-            let _ = blurred.to_data();
-            if it >= 2 {
-                fwd += t0.elapsed().as_secs_f64();
-            }
-            let t1 = Instant::now();
-            let loss = blurred.sum();
-            let grads = loss.backward();
-            let _ = image.grad(&grads).expect("image grad");
-            if it >= 2 {
-                bwd += t1.elapsed().as_secs_f64();
-            }
-        }
-        println!(
-            "gaussian_blur2d [1,3,32,32]:  forward {:.3} ms/op, backward {:.3} ms/op",
-            fwd / 5.0 * 1000.0,
-            bwd / 5.0 * 1000.0
-        );
-    }
-
-    // ssim [1,1,64,64], window 11
-    {
-        let pred = data4(1, 1, 64, 64).autodiff().require_grad();
-        let target = data4(1, 1, 64, 64).autodiff();
-        let mut fwd = 0.0f64;
-        let mut bwd = 0.0f64;
-        for it in 0..7 {
-            let t0 = Instant::now();
-            let loss = ssim(pred.clone(), target.clone(), 11, 1.5);
-            let _ = loss.to_data();
-            if it >= 2 {
-                fwd += t0.elapsed().as_secs_f64();
-            }
-            let t1 = Instant::now();
-            let grads = loss.backward();
-            let _ = pred.grad(&grads).expect("pred grad");
-            if it >= 2 {
-                bwd += t1.elapsed().as_secs_f64();
-            }
-        }
-        println!(
-            "ssim [1,1,64,64] (k=11):      forward {:.3} ms/op, backward {:.3} ms/op",
-            fwd / 5.0 * 1000.0,
-            bwd / 5.0 * 1000.0
-        );
-    }
-
-    println!("backend_benchmark OK: backend={backend}");
+        .expand([BATCH, 3, 3]);
+        warp_perspective(x, m, hw, WarpOptions::new()).mean()
+    });
+    bench("resize to 512x512", &image, |x| {
+        resize(x, (2 * SIZE, 2 * SIZE), WarpOptions::new()).mean()
+    });
+    bench("gaussian_blur2d 5x5", &image, |x| {
+        gaussian_blur2d(x, (5, 5), (1.0, 1.0), PaddingMode::Reflection).mean()
+    });
+    bench("color_jitter", &image, |x| {
+        let config = ColorJitterConfig {
+            brightness: (0.8, 1.2),
+            contrast: (0.8, 1.2),
+            saturation: (0.8, 1.2),
+            hue: (-15.0, 15.0),
+        };
+        color_jitter(x, config, 7).0.mean()
+    });
+    bench("ssim", &image, |x| ssim(x.clone(), target(&x), 11, 1.5));
+    bench("ms_ssim", &image, |x| {
+        ms_ssim(x.clone(), target(&x), 11, 1.5)
+    });
+    bench("photometric_loss", &image, |x| {
+        photometric_loss(x.clone(), target(&x), PhotometricLossConfig::default())
+    });
 }

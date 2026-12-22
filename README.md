@@ -2,6 +2,12 @@
 
 **Differentiable computer vision for [Burn](https://github.com/tracel-ai/burn): trainable warps, image losses and augmentations in Rust.**
 
+![A tilted picture card straightens itself while gradient descent learns the perspective transform](https://github.com/PaoXi/burn-kornia/raw/main/assets/straighten.gif)
+
+*Input, learning, target. Gradient descent finds the 8 numbers of the perspective transform that
+undoes the tilt, using gradients that flow from an image loss back through the warp. It is one
+file: [`examples/straighten.rs`](https://github.com/PaoXi/burn-kornia/blob/main/examples/straighten.rs).*
+
 Every operation works on Burn tensors and has gradients, so you can put a warp or an SSIM loss
 inside a model and train through it, like [Kornia](https://github.com/kornia/kornia) does for
 PyTorch.
@@ -42,6 +48,7 @@ let affine_grad = affine.grad(&grads).unwrap();
 More in [`examples/`](https://github.com/PaoXi/burn-kornia/tree/main/examples):
 
 ```bash
+cargo run --release --example straighten  # the animation above, written to straighten.gif
 cargo run --example stn_ssim              # warp + SSIM, gradients into the affine matrix
 cargo run --example flow_warp             # dense flow warp
 cargo run --example ssim_training         # optimize an image with SSIM
@@ -142,6 +149,25 @@ BURN_KORNIA_BACKEND=cuda cargo test --features cuda
   dependencies.
 - On Jetson Orin, build with `RUSTFLAGS="-C target-feature=+fp16"`. CUDA does not build on
   JetPack 5 because its glibc is too old; WGPU does.
+
+## Benchmarks
+
+Forward plus backward on a batch of 8 RGB 256x256 images, median of 30 runs, in milliseconds.
+CPU: Intel i7-6850K. GPU: RTX 2080 Ti.
+
+| Operation | CPU (Flex) | WGPU | CUDA |
+|---|---|---|---|
+| `warp_affine` | 329 | 8.9 | 10.5 |
+| `warp_perspective` | 331 | 9.1 | 10.1 |
+| `resize` to 512x512 | 1305 | 19.2 | 36.8 |
+| `gaussian_blur2d` 5x5 | 64 | 3.6 | 1.6 |
+| `color_jitter` | 68 | 13.1 | 6.1 |
+| `ssim` | 1056 | 13.2 | 9.6 |
+| `ms_ssim` | 1436 | 22.6 | 14.2 |
+| `photometric_loss` | 1091 | 13.5 | 10.1 |
+
+Reproduce with
+`BURN_KORNIA_BACKEND=wgpu cargo run --release --features wgpu --example backend_benchmark`.
 
 ## Contributing
 

@@ -13,3 +13,4 @@ First public version.
 - Seeded augmentations: `random_affine`, `color_jitter`, `random_erasing`, `rand_augment`, with
   `transform_bboxes`, `transform_keypoints` and `transform_mask` for labels.
 - Output and gradient tests against PyTorch 2.16 and Kornia 0.9.2.
+- `straighten` example: learns a perspective transform and writes the animation.
