@@ -1,0 +1,251 @@
+//! Forward and gradient parity against real PyTorch / Kornia outputs.
+//!
+//! The references in `fixtures/kornia.json` come from `fixtures/generate_kornia.py`.
+//! No Python is needed to run these tests.
+
+mod common;
+
+use burn::tensor::Tensor;
+use burn_kornia::{
+    crop, flip, gaussian_blur2d, psnr, remap, resize, rgb_to_gray, rot90, sobel, ssim_map,
+    warp_affine, warp_perspective, FlipAxis, PaddingMode, WarpOptions,
+};
+use common::{assert_close, autodiff_device, tensor3_on, tensor4_on, to_vec};
+use serde_json::Value;
+
+const FORWARD_ATOL: f32 = 2e-5;
+const GRAD_ATOL: f32 = 1e-4;
+const GRAD_RTOL: f32 = 1e-3;
+
+fn floats(v: &Value) -> Vec<f32> {
+    v["data"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|x| x.as_f64().unwrap() as f32)
+        .collect()
+}
+
+fn shape<const D: usize>(v: &Value) -> [usize; D] {
+    let dims: Vec<usize> = v["shape"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|x| x.as_u64().unwrap() as usize)
+        .collect();
+    dims.try_into().unwrap()
+}
+
+fn usize_pair(v: &Value) -> (usize, usize) {
+    (
+        v[0].as_u64().unwrap() as usize,
+        v[1].as_u64().unwrap() as usize,
+    )
+}
+
+fn padding(params: &Value) -> PaddingMode {
+    match params["padding"].as_str().unwrap() {
+        "zeros" => PaddingMode::Zeros,
+        "border" => PaddingMode::Border,
+        "reflection" => PaddingMode::Reflection,
+        other => panic!("unknown padding {other}"),
+    }
+}
+
+fn options(params: &Value) -> WarpOptions {
+    WarpOptions::new()
+        .with_padding(padding(params))
+        .with_align_corners(params["align_corners"].as_bool().unwrap())
+}
+
+fn input4(case: &Value, name: &str) -> Tensor<4> {
+    let v = &case["inputs"][name];
+    tensor4_on(&floats(v), shape(v), &autodiff_device()).require_grad()
+}
+
+fn matrix(case: &Value) -> Tensor<3> {
+    let v = &case["inputs"]["matrix"];
+    tensor3_on(&floats(v), shape(v), &autodiff_device()).require_grad()
+}
+
+fn check_forward<const D: usize>(case: &Value, out: &Tensor<D>, ctx: &str) {
+    assert_eq!(out.dims(), shape::<D>(&case["output"]), "{ctx}: shape");
+    assert_close(
+        &to_vec(out),
+        &floats(&case["output"]),
+        FORWARD_ATOL,
+        1e-5,
+        ctx,
+    );
+}
+
+fn check_grad(case: &Value, name: &str, grad: Vec<f32>, ctx: &str) {
+    assert_close(
+        &grad,
+        &floats(&case["grads"][name]),
+        GRAD_ATOL,
+        GRAD_RTOL,
+        &format!("{ctx}: grad {name}"),
+    );
+}
+
+/// Run every stored case of `op`, comparing output and all input gradients.
+fn check(op: &str, run: impl Fn(&Value) -> (Tensor<4>, Vec<(&'static str, Tensor<4>)>)) {
+    check_with_matrix(op, |case| {
+        let (out, inputs) = run(case);
+        (out, inputs, None)
+    });
+}
+
+type Run = (Tensor<4>, Vec<(&'static str, Tensor<4>)>, Option<Tensor<3>>);
+
+fn check_with_matrix(op: &str, run: impl Fn(&Value) -> Run) {
+    let root: Value = serde_json::from_str(include_str!("fixtures/kornia.json")).unwrap();
+    let cases: Vec<&Value> = root["cases"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|c| c["op"] == op)
+        .collect();
+    assert!(!cases.is_empty(), "no fixtures for {op}");
+    for case in cases {
+        let ctx = format!("{op} {} vs {}", case["params"], case["source"]);
+        let (out, inputs, matrix) = run(case);
+        check_forward(case, &out, &ctx);
+        let w = &case["weight"];
+        let weight = tensor4_on(&floats(w), shape(w), &autodiff_device());
+        let grads = (out * weight).sum().backward();
+        for (name, input) in inputs {
+            check_grad(case, name, to_vec(&input.grad(&grads).unwrap()), &ctx);
+        }
+        if let Some(m) = matrix {
+            check_grad(case, "matrix", to_vec(&m.grad(&grads).unwrap()), &ctx);
+        }
+    }
+}
+
+fn check_image(op: &str, run: impl Fn(Tensor<4>, &Value) -> Tensor<4>) {
+    check(op, |case| {
+        let image = input4(case, "image");
+        (run(image.clone(), &case["params"]), vec![("image", image)])
+    });
+}
+
+#[test]
+fn warp_affine_matches_torch() {
+    check_with_matrix("warp_affine", |case| {
+        let (image, m, p) = (input4(case, "image"), matrix(case), &case["params"]);
+        let out = warp_affine(
+            image.clone(),
+            m.clone(),
+            usize_pair(&p["out_hw"]),
+            options(p),
+        );
+        (out, vec![("image", image)], Some(m))
+    });
+}
+
+#[test]
+fn warp_perspective_matches_kornia() {
+    check_with_matrix("warp_perspective", |case| {
+        let (image, m, p) = (input4(case, "image"), matrix(case), &case["params"]);
+        let out = warp_perspective(
+            image.clone(),
+            m.clone(),
+            usize_pair(&p["out_hw"]),
+            options(p),
+        );
+        (out, vec![("image", image)], Some(m))
+    });
+}
+
+#[test]
+fn remap_matches_torch() {
+    check("remap", |case| {
+        let (image, grid) = (input4(case, "image"), input4(case, "grid"));
+        let out = remap(image.clone(), grid.clone(), options(&case["params"]));
+        (out, vec![("image", image), ("grid", grid)])
+    });
+}
+
+#[test]
+fn resize_matches_kornia() {
+    check_image("resize", |image, p| {
+        let options = WarpOptions::new().with_align_corners(p["align_corners"].as_bool().unwrap());
+        resize(image, usize_pair(&p["out_hw"]), options)
+    });
+}
+
+#[test]
+fn gaussian_blur2d_matches_kornia() {
+    check_image("gaussian_blur2d", |image, p| {
+        let sigma = (
+            p["sigma"][0].as_f64().unwrap() as f32,
+            p["sigma"][1].as_f64().unwrap() as f32,
+        );
+        gaussian_blur2d(image, usize_pair(&p["kernel_size"]), sigma, padding(p))
+    });
+}
+
+#[test]
+fn sobel_matches_kornia() {
+    check_image("sobel_x", |image, _| sobel(image).0);
+    check_image("sobel_y", |image, _| sobel(image).1);
+}
+
+#[test]
+fn rgb_to_gray_matches_kornia() {
+    check_image("rgb_to_gray", |image, _| rgb_to_gray(image));
+}
+
+#[test]
+fn flips_and_rotations_match() {
+    check_image("hflip", |image, _| flip(image, FlipAxis::Horizontal));
+    check_image("vflip", |image, _| flip(image, FlipAxis::Vertical));
+    check_image("rot90", |image, p| {
+        rot90(image, p["k"].as_i64().unwrap() as i32)
+    });
+}
+
+#[test]
+fn psnr_matches_kornia() {
+    let root: Value = serde_json::from_str(include_str!("fixtures/kornia.json")).unwrap();
+    let case = root["cases"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|c| c["op"] == "psnr")
+        .unwrap();
+    let (pred, target) = (input4(case, "pred"), input4(case, "target"));
+    let out = psnr(pred.clone(), target.clone(), 1.0);
+    check_forward(case, &out, "psnr");
+    let grads = out.mul_scalar(floats(&case["weight"])[0]).backward();
+    check_grad(case, "pred", to_vec(&pred.grad(&grads).unwrap()), "psnr");
+    check_grad(
+        case,
+        "target",
+        to_vec(&target.grad(&grads).unwrap()),
+        "psnr",
+    );
+}
+
+/// Away from the border, SSIM does not depend on the padding convention.
+#[test]
+fn ssim_interior_matches_kornia() {
+    check("ssim_map_valid", |case| {
+        let (pred, target) = (input4(case, "pred"), input4(case, "target"));
+        let [_, _, h, w] = shape::<4>(&case["output"]);
+        let map = ssim_map(pred.clone(), target.clone(), 11, 1.5);
+        let out = crop(map, 5, 5, h, w);
+        (out, vec![("pred", pred), ("target", target)])
+    });
+}
+
+#[test]
+fn ssim_full_map_matches_kornia() {
+    check("ssim_map_same", |case| {
+        let (pred, target) = (input4(case, "pred"), input4(case, "target"));
+        let map = ssim_map(pred.clone(), target.clone(), 11, 1.5);
+        (map, vec![("pred", pred), ("target", target)])
+    });
+}

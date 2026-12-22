@@ -1,0 +1,148 @@
+{
+  "provenance": "hand-computed from the documented formulas, cross-checked with an independent host-side pure-Rust reference in tests/conventions_parity.rs",
+  "warp_affine": [
+    {
+      "name": "identity_2x3_half_pixel",
+      "image_shape": [1, 1, 2, 3],
+      "image": [1.0, 2.0, 3.0, 4.0, 5.0, 6.0],
+      "affine": [1.0, 0.0, 0.0, 0.0, 1.0, 0.0],
+      "out_hw": [2, 3],
+      "align_corners": false,
+      "padding": "zeros",
+      "interpolation": "bilinear",
+      "expected": [1.0, 2.0, 3.0, 4.0, 5.0, 6.0]
+    },
+    {
+      "name": "identity_2x3_corner_aligned",
+      "image_shape": [1, 1, 2, 3],
+      "image": [1.0, 2.0, 3.0, 4.0, 5.0, 6.0],
+      "affine": [1.0, 0.0, 0.0, 0.0, 1.0, 0.0],
+      "out_hw": [2, 3],
+      "align_corners": true,
+      "padding": "zeros",
+      "interpolation": "bilinear",
+      "expected": [1.0, 2.0, 3.0, 4.0, 5.0, 6.0]
+    },
+    {
+      "name": "translation_x_one_pixel_3x3_corner",
+      "comment": "x_in = x_out + 1.0 with W=3, align_corners=true: one pixel step is 2/(W-1)=1.0 in normalized coords. Output[x]=input[x+1]; x=2 shifts outside => zeros padding gives 0.",
+      "image_shape": [1, 1, 3, 3],
+      "image": [1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0, 9.0],
+      "affine": [1.0, 0.0, 1.0, 0.0, 1.0, 0.0],
+      "out_hw": [3, 3],
+      "align_corners": true,
+      "padding": "zeros",
+      "interpolation": "bilinear",
+      "expected": [2.0, 3.0, 0.0, 5.0, 6.0, 0.0, 8.0, 9.0, 0.0]
+    },
+    {
+      "name": "scale_half_3x3_corner",
+      "comment": "x_in=0.5*x_out, y_in=0.5*y_out, align_corners=true on 3x3: pixel coords iy,ix in {0.5,1,1.5}; bilinear averages of the 4 neighbours.",
+      "image_shape": [1, 1, 3, 3],
+      "image": [1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0, 9.0],
+      "affine": [0.5, 0.0, 0.0, 0.0, 0.5, 0.0],
+      "out_hw": [3, 3],
+      "align_corners": true,
+      "padding": "zeros",
+      "interpolation": "bilinear",
+      "expected": [3.0, 3.5, 4.0, 4.5, 5.0, 5.5, 6.0, 6.5, 7.0]
+    }
+  ],
+  "remap": {
+    "comment": "Input [1,1,2,2]=[[1,2],[3,4]], grid [1,1,1,2]=[x=0,y=0], align_corners=false, bilinear, zeros. Center (0,0) => pixel (0.5,0.5) => mean(1,2,3,4)=2.5. d/dinput = 0.25 each. d/dgx = (W-1)*(right-left interpolated at iy=0.5)=1*((2+4)/2-(1+3)/2)=1.0; d/dgy = (H-1)*((3+4)/2-(1+2)/2)=2.0 (normalized derivative scales by W/2=H/2=1).",
+    "image": [1.0, 2.0, 3.0, 4.0],
+    "image_shape": [1, 1, 2, 2],
+    "grid": [0.0, 0.0],
+    "grid_shape": [1, 1, 1, 2],
+    "align_corners": false,
+    "padding": "zeros",
+    "interpolation": "bilinear",
+    "expected_output": [2.5],
+    "expected_input_grad": [0.25, 0.25, 0.25, 0.25],
+    "expected_grid_grad": [1.0, 2.0]
+  },
+  "resize": [
+    {
+      "name": "2x2_to_4x4_half_pixel_bilinear",
+      "comment": "src = (dst+0.5)*2/4-0.5 = dst/2 - 0.25; outside samples clamp to the edge.",
+      "image": [1.0, 2.0, 3.0, 4.0],
+      "image_shape": [1, 1, 2, 2],
+      "out_hw": [4, 4],
+      "align_corners": false,
+      "expected": [1.0, 1.25, 1.75, 2.0, 1.5, 1.75, 2.25, 2.5, 2.5, 2.75, 3.25, 3.5, 3.0, 3.25, 3.75, 4.0]
+    },
+    {
+      "name": "2x2_to_3x3_corner_bilinear",
+      "comment": "src = dst*(2-1)/(3-1) = dst/2; corner aligned bilinear.",
+      "image": [1.0, 2.0, 3.0, 4.0],
+      "image_shape": [1, 1, 2, 2],
+      "out_hw": [3, 3],
+      "align_corners": true,
+      "expected": [1.0, 1.5, 2.0, 2.0, 2.5, 3.0, 3.0, 3.5, 4.0]
+    }
+  ],
+  "gaussian_blur2d": [
+    {
+      "name": "border_impulse_corner_3x3_sigma1",
+      "comment": "3x3 kernel sigma=1: 1D w=[0.274068619061197,0.45186276187760605,0.274068619061197]; 2D outer product K; Border (edge-replicate) padding on [[1,0,0],[0,0,0],[0,0,0]].",
+      "image": [1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
+      "image_shape": [1, 1, 3, 3],
+      "kernel_size": [3, 3],
+      "sigma": [1.0, 1.0],
+      "padding": "border",
+      "expected": [0.5269763698317176, 0.19895501110708552, 0.0, 0.19895501110708552, 0.07511360795411152, 0.0, 0.0, 0.0, 0.0]
+    },
+    {
+      "name": "zeros_impulse_center_3x3_sigma1",
+      "comment": "Same kernel, Zeros padding, centre impulse: response is the 180-rotated kernel (symmetric) placed around the centre.",
+      "image": [0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0],
+      "image_shape": [1, 1, 3, 3],
+      "kernel_size": [3, 3],
+      "sigma": [1.0, 1.0],
+      "padding": "zeros",
+      "expected": [0.07511360795411152, 0.12384140315297398, 0.07511360795411152, 0.12384140315297398, 0.2041799555716581, 0.12384140315297398, 0.07511360795411152, 0.12384140315297398, 0.07511360795411152]
+    }
+  ],
+  "rgb_to_gray": {
+    "comment": "BT.601 weights 0.299 R + 0.587 G + 0.114 B. Four pixels: (0.2,0.4,0.6), (1,0,0), (0,1,0), (0,0,1).",
+    "image_shape": [1, 3, 1, 4],
+    "image": [0.2, 1.0, 0.0, 0.0, 0.4, 0.0, 1.0, 0.0, 0.6, 0.0, 0.0, 1.0],
+    "expected": [0.363, 0.299, 0.587, 0.114]
+  },
+  "sobel_laplacian": {
+    "comment": "3x3 Border (edge-replicate) padding; input [[1,2,3],[4,5,6],[7,8,9]]; standard Sobel Kx/Ky and 4-neighbour Laplacian [[0,1,0],[1,-4,1],[0,1,0]].",
+    "image_shape": [1, 1, 3, 3],
+    "image": [1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0, 9.0],
+    "sobel_gx": [4.0, 8.0, 4.0, 4.0, 8.0, 4.0, 4.0, 8.0, 4.0],
+    "sobel_gy": [12.0, 12.0, 12.0, 24.0, 24.0, 24.0, 12.0, 12.0, 12.0],
+    "laplacian": [4.0, 3.0, 2.0, 1.0, 0.0, -1.0, -2.0, -3.0, -4.0]
+  },
+  "ssim": {
+    "comment": "pred/target [1,1,3,3], window_size=3, sigma=1.0, reflect-padded Gaussian, biased stats, C1=1e-4, C2=9e-4. Independent host reference computes mu/sigma/ssim_map; expected map and 1-mean(map) listed.",
+    "pred_shape": [1, 1, 3, 3],
+    "pred": [1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0, 9.0],
+    "target": [1.0, 2.0, 4.0, 4.0, 5.0, 6.0, 7.0, 8.0, 9.0],
+    "window_size": 3,
+    "sigma": 1.0,
+    "expected_map": [1.0, 0.979740426555604, 0.9640600174635845, 1.0, 0.9934166511583339, 0.9887504525748014, 1.0, 1.0, 1.0],
+    "expected_loss": 0.008225828027519588
+  },
+  "psnr": {
+    "comment": "pred [1,2,3,4], target zeros, max_val=4: mse=(1+4+9+16)/4=7.5, psnr=10*log10(16/7.5)=3.2905871926422474.",
+    "shape": [1, 1, 2, 2],
+    "pred": [1.0, 2.0, 3.0, 4.0],
+    "target": [0.0, 0.0, 0.0, 0.0],
+    "max_val": 4.0,
+    "expected": 3.2905871926422474
+  },
+  "charbonnier": {
+    "comment": "pred-target=[1,2,3,4]; mean(sqrt(d^2+eps^2)). eps=1e-3 -> 2.5000002604166296; eps=0.5 -> 2.5630242352142774.",
+    "shape": [1, 1, 2, 2],
+    "pred": [1.0, 2.0, 3.0, 4.0],
+    "target": [0.0, 0.0, 0.0, 0.0],
+    "cases": [
+      {"eps": 0.001, "expected": 2.5000002604166296},
+      {"eps": 0.5, "expected": 2.5630242352142774}
+    ]
+  }
+}

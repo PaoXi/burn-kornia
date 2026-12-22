@@ -1,0 +1,15 @@
+# Changelog
+
+The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses
+[Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+## [Unreleased]
+
+First public version.
+
+- Geometry: `warp_affine`, `warp_perspective`, `remap`, `resize`, `crop`, `flip`, `rot90`.
+- Filters: `gaussian_blur2d`, `sobel`, `laplacian`, `rgb_to_gray`.
+- Losses and metrics: `ssim`, `ssim_map`, `ms_ssim`, `charbonnier`, `photometric_loss`, `psnr`.
+- Seeded augmentations: `random_affine`, `color_jitter`, `random_erasing`, `rand_augment`, with
+  `transform_bboxes`, `transform_keypoints` and `transform_mask` for labels.
+- Output and gradient tests against PyTorch 2.16 and Kornia 0.9.2.

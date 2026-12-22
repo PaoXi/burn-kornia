@@ -1,0 +1,36 @@
+[package]
+name = "burn-kornia"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.95"
+license = "MIT OR Apache-2.0"
+description = "Differentiable computer-vision operations (warps, filters, perceptual losses) for Burn tensors"
+keywords = ["burn", "computer-vision", "autodiff", "kornia", "deep-learning"]
+readme = "README.md"
+repository = "https://github.com/PaoXi/burn-kornia"
+documentation = "https://docs.rs/burn-kornia"
+categories = ["computer-vision", "science"]
+exclude = [".github/", "scripts/", "tests/"]
+
+[dependencies]
+burn = { version = "0.22.1", default-features = false, features = ["std"] }
+# Pin llvm-sys to 231.0.5 when CUDA is enabled: Burn 0.22.1 -> cubecl-llvm 0.11.4
+# enables `disable-alltargets-init`, while llvm-sys 231.0.6 hides symbols that
+# pliron-llvm 0.19.0 imports unconditionally. This optional dependency unifies the
+# version for GPU builds without affecting the default CPU/Flex build.
+llvm-sys = { version = "=231.0.5", optional = true, default-features = false, features = ["no-llvm-linking", "disable-alltargets-init"] }
+
+[features]
+default = ["flex", "autodiff"]
+flex = ["burn/flex"]
+autodiff = ["burn/autodiff"]
+cpu = ["burn/cpu", "dep:llvm-sys"]
+wgpu = ["burn/wgpu"]
+cuda = ["burn/cuda", "dep:llvm-sys"]
+
+[dev-dependencies]
+serde_json = "1.0"
+
+[lints.clippy]
+# Indexed loops mirror the kernel and coordinate math they implement.
+needless_range_loop = "allow"
