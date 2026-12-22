@@ -17,7 +17,8 @@ an SSIM loss inside a model and train through it, like
 
 - **Learnable geometry**: affine, perspective and dense-flow warps with gradients to the image
   *and* to the transform.
-- **Image losses**: SSIM, MS-SSIM, Charbonnier and a combined photometric loss.
+- **Image losses**: SSIM, MS-SSIM, Charbonnier, a combined photometric loss, total variation and
+  edge-aware depth smoothness.
 - **Seeded augmentations**: affine, perspective, elastic, color jitter, erasing, MixUp, CutMix and a
   simple RandAugment-style mix, with matching affine transforms for boxes, keypoints and masks.
 - **Checked against the originals**: outputs and gradients of the warps, most filters, PSNR, the
@@ -88,8 +89,10 @@ Images are `[N, C, H, W]` tensors of `f32`. The SSIM losses expect values in `[0
 | `get_tps_transform`, `warp_points_tps`, `warp_image_tps` | thin-plate spline from point pairs, gradients to the points |
 | `elastic_transform2d(image, noise, options)` | smooth non-rigid deformation, gradients to image and noise |
 | `resize(image, out_hw, options)` | clamps at the image edge |
+| `resize_antialiased(image, out_hw, options)` | blurs first where the image shrinks |
 | `crop`, `flip`, `rot90` | |
 | `gaussian_blur2d(image, kernel_size, sigma, padding)` | odd kernel sizes |
+| `unsharp_mask(image, kernel_size, sigma, padding)` | sharpens |
 | `sobel(image)`, `laplacian(image)` | 3x3, edge padding |
 | `canny(image, options)` | gradient magnitude, differentiable, and edge map |
 | `rgb_to_gray(image)` | BT.601 weights |
@@ -100,6 +103,8 @@ Images are `[N, C, H, W]` tensors of `f32`. The SSIM losses expect values in `[0
 | `ssim_map(pred, target, window, sigma)` | per-pixel SSIM |
 | `ms_ssim(pred, target, window, sigma)` | `1 - MS-SSIM`, 5 scales, needs `H, W >= 16` |
 | `charbonnier(pred, target, eps)` | `mean(sqrt(diff^2 + eps^2))` |
+| `total_variation(image, reduction)` | per image and channel, sum or mean |
+| `depth_smoothness_loss(depth, image)` | keeps depth smooth except at image edges |
 | `photometric_loss(pred, target, config)` | weighted SSIM + Charbonnier |
 | `psnr(pred, target, max_val)` | in dB, higher is better |
 
@@ -110,6 +115,7 @@ Images are `[N, C, H, W]` tensors of `f32`. The SSIM losses expect values in `[0
 | `random_elastic_transform(image, options, seed)` | elastic deformation |
 | `color_jitter(image, config, seed)` | brightness, contrast, saturation, hue |
 | `random_erasing(image, config, seed)` | random rectangle fill |
+| `random_gaussian_noise(image, config, seed)` | additive noise |
 | `random_mixup(image, config, seed)` | blends pairs of images |
 | `random_cutmix(image, config, seed)` | pastes a rectangle from another image |
 | `rand_augment(image, config, seed)` | random sequence of affine, jitter and erasing, without a global magnitude |
@@ -131,8 +137,10 @@ sequence of operations to the whole batch, with separate parameters for each ima
 ## How it compares with Kornia
 
 `tests/kornia_parity.rs` checks outputs and gradients against PyTorch 2.16 and Kornia 0.9.2 for
-the warps, `remap`, `resize`, `gaussian_blur2d`, `sobel`, `canny`, `rgb_to_gray`, `flip`, `rot90`, `psnr`,
-`ssim_map`, `get_perspective_transform`, the thin-plate splines, `elastic_transform2d`, `random_affine` and `random_perspective`.
+the warps, `remap`, both resizes, `gaussian_blur2d`, `unsharp_mask`, `sobel`, `canny`,
+`rgb_to_gray`, `flip`, `rot90`, `psnr`, `ssim_map`, `total_variation`, `depth_smoothness_loss`,
+`get_perspective_transform`, the thin-plate splines, `elastic_transform2d`, `random_affine` and
+`random_perspective`.
 
 Known differences, including functions that share a name but not a convention:
 

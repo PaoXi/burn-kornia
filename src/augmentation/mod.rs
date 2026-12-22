@@ -11,6 +11,7 @@ mod rand_augment;
 mod random_affine;
 mod random_elastic;
 mod random_erasing;
+mod random_noise;
 mod random_perspective;
 mod rng;
 
@@ -21,6 +22,7 @@ pub use rand_augment::{rand_augment, AppliedAugment, RandAugmentConfig, RandAugm
 pub use random_affine::{random_affine, RandomAffineConfig, RandomAffineParams};
 pub use random_elastic::random_elastic_transform;
 pub use random_erasing::{random_erasing, EraseRegion, RandomErasingConfig};
+pub use random_noise::{random_gaussian_noise, GaussianNoiseConfig};
 pub use random_perspective::{
     random_perspective, RandomPerspectiveConfig, RandomPerspectiveParams,
 };

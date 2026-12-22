@@ -1,5 +1,6 @@
 //! Differentiable image resizing.
 
+use crate::ops::filters::gaussian_blur2d;
 use crate::types::{PaddingMode, WarpOptions};
 use burn::tensor::Tensor;
 
@@ -19,6 +20,9 @@ use burn::tensor::Tensor;
 /// (built by the shared `grid::normalized_base_grid` helper) and the image is
 /// sampled with [`Tensor::grid_sample_2d`], so interpolation is
 /// `options.interpolation` (bilinear by default) and gradients flow to `image`.
+///
+/// Each output pixel reads only the pixels around one point, so shrinking by more than a factor
+/// of 2 skips input pixels. Use [`resize_antialiased`] for that.
 ///
 /// # Arguments
 /// * `image` — `[N, C, H, W]` float tensor.
@@ -58,4 +62,47 @@ pub fn resize(image: Tensor<4>, out_hw: (usize, usize), options: WarpOptions) ->
     let grid = Tensor::cat(vec![x, y], 3);
     let options = options.with_padding(PaddingMode::Border);
     image.grid_sample_2d(grid, options.to_burn_options())
+}
+
+/// Resize an image like [`resize`], blurring it first along each axis that shrinks.
+///
+/// The blur removes detail that is too fine for the output, which would otherwise show up as
+/// jagged edges and false patterns. It matches Kornia's `resize(.., antialias=True)`: a Gaussian
+/// with `sigma = (factor - 1) / 2` for an axis that shrinks by `factor`, with reflection
+/// padding. An axis that does not shrink is not blurred.
+///
+/// # Arguments
+/// The same as for [`resize`].
+///
+/// # Returns
+/// `[N, C, H_out, W_out]` resized image; gradients flow to `image`.
+///
+/// # Panics
+/// Panics under the conditions of [`resize`].
+pub fn resize_antialiased(
+    image: Tensor<4>,
+    out_hw: (usize, usize),
+    options: WarpOptions,
+) -> Tensor<4> {
+    let [_, _, h, w] = image.dims();
+    // `resize` reports sizes of zero.
+    let shrinks = (h > out_hw.0 || w > out_hw.1) && image.dims().iter().all(|&d| d > 0);
+    if !shrinks || out_hw.0 == 0 || out_hw.1 == 0 {
+        return resize(image, out_hw, options);
+    }
+    let (kh, sigma_h) = antialias_kernel(h, out_hw.0);
+    let (kw, sigma_w) = antialias_kernel(w, out_hw.1);
+    let (kernel, sigma) = ((kh, kw), (sigma_h, sigma_w));
+    let blurred = gaussian_blur2d(image, kernel, sigma, PaddingMode::Reflection);
+    resize(blurred, out_hw, options)
+}
+
+/// Kernel size and sigma of the blur along one axis; size 1 where the axis does not shrink.
+fn antialias_kernel(size: usize, out: usize) -> (usize, f32) {
+    if size <= out {
+        return (1, 1.0);
+    }
+    let sigma = (size as f64 / out as f64 - 1.0) / 2.0;
+    let kernel = (4.0 * sigma).max(3.0) as usize;
+    (kernel | 1, sigma.max(0.001) as f32)
 }

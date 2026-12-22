@@ -1,4 +1,4 @@
-//! Differentiable image filters: Gaussian blur, Sobel and Laplacian.
+//! Differentiable image filters: Gaussian blur, sharpening, Sobel and Laplacian.
 
 use crate::types::PaddingMode;
 use burn::tensor::module::conv2d;
@@ -139,6 +139,28 @@ pub fn gaussian_blur2d(
     let filter = GaussianFilter::new(kernel_size, sigma, c, &image.device());
     let (pad_h, pad_w) = (kh / 2, kw / 2);
     filter.apply(image.pad([(pad_h, pad_h), (pad_w, pad_w)], padding.to_burn_pad_mode()))
+}
+
+/// Sharpen an image by adding back the detail that a Gaussian blur removes:
+/// `2 * image - gaussian_blur2d(image, ..)`.
+///
+/// The output is not clamped, so it can leave the value range of the input near edges.
+///
+/// # Arguments
+/// The same as for [`gaussian_blur2d`]. A larger `sigma` sharpens coarser detail.
+///
+/// # Returns
+/// `[N, C, H, W]` sharpened image; gradients flow to `image`.
+///
+/// # Panics
+/// Panics under the conditions of [`gaussian_blur2d`].
+pub fn unsharp_mask(
+    image: Tensor<4>,
+    kernel_size: (usize, usize),
+    sigma: (f32, f32),
+    padding: PaddingMode,
+) -> Tensor<4> {
+    image.clone() * 2.0 - gaussian_blur2d(image, kernel_size, sigma, padding)
 }
 
 /// Apply a 3x3 Sobel filter with edge-replicating (`Border`) padding.

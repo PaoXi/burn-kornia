@@ -325,6 +325,54 @@ for name, scale in (("normalized", 1.0), ("pixels", 100.0)):
         points=name,
     )
 
+for reduction in ("sum", "mean"):
+    case(
+        "total_variation",
+        "kornia.losses.total_variation, as [N, C, 1, 1]",
+        lambda image, reduction=reduction: kornia.losses.total_variation(image, reduction)[
+            ..., None, None
+        ],
+        {"image": IMAGE},
+        reduction=reduction,
+    )
+case(
+    "depth_smoothness_loss",
+    "kornia.losses.inverse_depth_smoothness_loss",
+    lambda depth, image: kornia.losses.inverse_depth_smoothness_loss(depth, image).reshape(1),
+    {"depth": torch.rand(2, 1, 9, 11), "image": IMAGE},
+)
+for border, padding in (("constant", "zeros"), ("replicate", "border"), ("reflect", "reflection")):
+    case(
+        "unsharp_mask",
+        "kornia.filters.unsharp_mask",
+        lambda image, border=border: kornia.filters.unsharp_mask(image, (3, 5), (0.8, 1.4), border),
+        {"image": IMAGE},
+        kernel_size=[3, 5],
+        sigma=[0.8, 1.4],
+        padding=padding,
+    )
+LARGE = torch.rand(2, 2, 21, 26)
+for image, hw, align in (
+    (LARGE, (5, 6), False),
+    (LARGE, (5, 6), True),
+    (LARGE, (8, 40), False),
+    (LARGE, (30, 11), False),
+    (LARGE, (20, 25), False),
+    (LARGE[:, :, :1], (1, 7), False),
+    (LARGE, (1, 1), False),
+    (LARGE, (30, 40), False),
+):
+    case(
+        "resize_antialiased",
+        "kornia.geometry.transform.resize(antialias=True)",
+        lambda image, hw=hw, align=align: kornia.geometry.transform.resize(
+            image, hw, align_corners=align, antialias=True
+        ),
+        {"image": image},
+        out_hw=hw,
+        align_corners=align,
+    )
+
 out = Path(__file__).with_name("kornia.json")
 out.write_text(
     json.dumps(

@@ -15,6 +15,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - `elastic_transform2d`, and `random_elastic_transform` with a seed.
 - `canny` edge detection, with a differentiable gradient magnitude.
 - `random_mixup` and `random_cutmix`, which return each image's partner and label weight.
+- `total_variation` and `depth_smoothness_loss`.
+- `unsharp_mask`, and `resize_antialiased` for shrinking images without aliasing.
+- `random_gaussian_noise`.
 
 ### Changed
 

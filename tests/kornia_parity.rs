@@ -7,10 +7,11 @@ mod common;
 
 use burn::tensor::Tensor;
 use burn_kornia::{
-    canny, crop, elastic_transform2d, flip, gaussian_blur2d, get_perspective_transform,
-    get_tps_transform, psnr, random_affine, random_perspective, remap, resize, rgb_to_gray, rot90,
-    sobel, ssim_map, warp_affine, warp_image_tps, warp_perspective, CannyOptions, ElasticOptions,
-    FlipAxis, PaddingMode, RandomAffineConfig, RandomPerspectiveConfig, WarpOptions,
+    canny, crop, depth_smoothness_loss, elastic_transform2d, flip, gaussian_blur2d,
+    get_perspective_transform, get_tps_transform, psnr, random_affine, random_perspective, remap,
+    resize, resize_antialiased, rgb_to_gray, rot90, sobel, ssim_map, total_variation, unsharp_mask,
+    warp_affine, warp_image_tps, warp_perspective, CannyOptions, ElasticOptions, FlipAxis,
+    PaddingMode, RandomAffineConfig, RandomPerspectiveConfig, Reduction, WarpOptions,
 };
 use common::{assert_close, autodiff_device, tensor3_on, tensor4_on, to_vec};
 use serde_json::Value;
@@ -382,5 +383,49 @@ fn ssim_full_map_matches_kornia() {
         let (pred, target) = (input4(case, "pred"), input4(case, "target"));
         let map = ssim_map(pred.clone(), target.clone(), 11, 1.5);
         (map, vec![("pred", pred), ("target", target)])
+    });
+}
+
+#[test]
+fn total_variation_matches_kornia() {
+    check_image("total_variation", |image, p| {
+        let reduction = match p["reduction"].as_str().unwrap() {
+            "sum" => Reduction::Sum,
+            _ => Reduction::Mean,
+        };
+        let [n, c, _, _] = image.dims();
+        total_variation(image, reduction).reshape([n, c, 1, 1])
+    });
+}
+
+#[test]
+fn depth_smoothness_loss_matches_kornia() {
+    let root: Value = serde_json::from_str(include_str!("fixtures/kornia.json")).unwrap();
+    let name = "depth_smoothness_loss";
+    let mut cases = root["cases"].as_array().unwrap().iter();
+    let case = cases.find(|c| c["op"] == name).unwrap();
+    let (depth, image) = (input4(case, "depth"), input4(case, "image"));
+    let out = depth_smoothness_loss(depth.clone(), image.clone());
+    check_forward(case, &out, name);
+    let grads = out.mul_scalar(floats(&case["weight"])[0]).backward();
+    check_grad(case, "depth", to_vec(&depth.grad(&grads).unwrap()), name);
+    check_grad(case, "image", to_vec(&image.grad(&grads).unwrap()), name);
+}
+
+#[test]
+fn unsharp_mask_matches_kornia() {
+    check_image("unsharp_mask", |image, p| {
+        let sigma = |i: usize| p["sigma"][i].as_f64().unwrap() as f32;
+        let kernel_size = usize_pair(&p["kernel_size"]);
+        unsharp_mask(image, kernel_size, (sigma(0), sigma(1)), padding(p))
+    });
+}
+
+#[test]
+fn resize_antialiased_matches_kornia() {
+    check_image("resize_antialiased", |image, p| {
+        let align = p["align_corners"].as_bool().unwrap();
+        let options = WarpOptions::new().with_align_corners(align);
+        resize_antialiased(image, usize_pair(&p["out_hw"]), options)
     });
 }
