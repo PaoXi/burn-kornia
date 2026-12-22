@@ -186,14 +186,14 @@ CPU: Intel i7-6850K. GPU: RTX 2080 Ti.
 
 | Operation | CPU (Flex) | WGPU | CUDA |
 |---|---|---|---|
-| `warp_affine` | 329 | 8.9 | 10.5 |
-| `warp_perspective` | 331 | 9.1 | 10.1 |
-| `resize` to 512x512 | 1305 | 19.2 | 36.8 |
-| `gaussian_blur2d` 5x5 | 64 | 3.6 | 1.6 |
-| `color_jitter` | 68 | 13.1 | 6.1 |
-| `ssim` | 1056 | 13.2 | 9.6 |
-| `ms_ssim` | 1436 | 22.6 | 14.2 |
-| `photometric_loss` | 1091 | 13.5 | 10.1 |
+| `warp_affine` | 324 | 8.7 | 10.0 |
+| `warp_perspective` | 318 | 7.0 | 10.0 |
+| `resize` to 512x512 | 1269 | 18.2 | 37.1 |
+| `gaussian_blur2d` 5x5 | 40 | 3.4 | 1.8 |
+| `color_jitter` | 31 | 14.2 | 6.4 |
+| `ssim` | 500 | 7.7 | 5.8 |
+| `ms_ssim` | 663 | 15.8 | 9.3 |
+| `photometric_loss` | 524 | 9.4 | 6.3 |
 
 Reproduce with
 `BURN_KORNIA_BACKEND=wgpu cargo run --release --features wgpu --example backend_benchmark`.
