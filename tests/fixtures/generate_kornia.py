@@ -191,23 +191,23 @@ def uniform_draws(seed, count):
     return draws
 
 
-# Give Kornia the values that `random_affine` samples for each seed.
+# Give Kornia the values that `random_affine` samples for each seed and image.
 DEGREES, TRANSLATE, SCALE = (-60.0, 60.0), (0.2, 0.3), (0.6, 1.6)
 for seed in (1, 2, 3):
     for align in (False, True):
-        a, x, y, s = uniform_draws(seed, 4)
-        height, width = IMAGE.shape[-2:]
-        shift = [(2 * x - 1) * TRANSLATE[0] * width, (2 * y - 1) * TRANSLATE[1] * height]
 
-        def random_affine_ref(image, align=align, a=a, s=s, shift=shift):
+        def random_affine_ref(image, seed=seed, align=align):
+            n, _, height, width = image.shape
+            a, x, y, s = torch.tensor(uniform_draws(seed, 4 * n)).reshape(n, 4).T
             aug = kornia.augmentation.RandomAffine(
                 DEGREES, TRANSLATE, SCALE, p=1.0, align_corners=align
             )
             params = aug.forward_parameters(image.shape)
-            n = image.shape[0]
-            params["angle"] = torch.full((n,), DEGREES[0] + (DEGREES[1] - DEGREES[0]) * a)
-            params["scale"] = torch.full((n, 2), SCALE[0] + (SCALE[1] - SCALE[0]) * s)
-            params["translations"] = torch.tensor([shift] * n)
+            params["angle"] = DEGREES[0] + (DEGREES[1] - DEGREES[0]) * a
+            params["scale"] = (SCALE[0] + (SCALE[1] - SCALE[0]) * s)[:, None].repeat(1, 2)
+            params["translations"] = torch.stack(
+                [(2 * x - 1) * TRANSLATE[0] * width, (2 * y - 1) * TRANSLATE[1] * height], 1
+            )
             return aug(image, params=params)
 
         case(

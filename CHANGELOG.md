@@ -3,6 +3,17 @@
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Changed
+
+- **Breaking:** `random_affine`, `color_jitter`, `random_erasing` and `rand_augment` draw separate
+  parameters for each image and return them as a `Vec` with one entry per image. Set the new
+  `same_on_batch` config field for the previous behaviour. The first image of a batch keeps the
+  parameters it had in 0.1.0 for the same seed.
+- **Breaking:** `transform_mask` takes a slice with the parameters of each mask.
+  `transform_bboxes` and `transform_keypoints` still work on one image at a time.
+
 ## [0.1.0] - 2026-12-22
 
 First public version.

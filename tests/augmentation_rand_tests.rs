@@ -54,12 +54,14 @@ fn active_config(num_ops: usize) -> RandAugmentConfig {
             contrast: (0.7, 1.3),
             saturation: (0.7, 1.3),
             hue: (-20.0, 20.0),
+            same_on_batch: false,
         },
         erasing: RandomErasingConfig {
             p: 0.8,
             area: (0.05, 0.3),
             aspect: (0.5, 2.0),
             value: 0.25,
+            same_on_batch: false,
         },
     }
 }

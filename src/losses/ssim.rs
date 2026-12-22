@@ -152,7 +152,8 @@ pub(crate) fn ssim_map_with_kernel(
 /// `mu_x = W * x`, `sigma_x2 = W * x^2 - mu_x^2`,
 /// `sigma_xy = W * (x y) - mu_x * mu_y`,
 /// `C1 = 0.01^2`, `C2 = 0.03^2` (unit data range `max_val = 1`),
-/// `SSIM = ((2 mu_x mu_y + C1)(2 sigma_xy + C2)) / ((mu_x^2 + mu_y^2 + C1)(sigma_x2 + sigma_y2 + C2))`.
+/// `SSIM = ((2 mu_x mu_y + C1)(2 sigma_xy + C2)) / ((mu_x^2 + mu_y^2 + C1)(sigma_x2 +
+/// sigma_y2 + C2))`.
 ///
 /// # Arguments
 /// * `pred` — `[N, C, H, W]` prediction tensor.

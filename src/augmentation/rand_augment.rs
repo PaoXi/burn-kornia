@@ -29,21 +29,23 @@ impl Default for RandAugmentConfig {
                 contrast: (0.8, 1.2),
                 saturation: (0.8, 1.2),
                 hue: (-18.0, 18.0),
+                ..Default::default()
             },
             erasing: RandomErasingConfig::default(),
         }
     }
 }
 
-/// Record of one augmentation applied by [`rand_augment`], including its sampled params.
-#[derive(Debug, Clone, Copy, PartialEq)]
+/// Record of one augmentation applied by [`rand_augment`], with the parameters sampled for
+/// each image.
+#[derive(Debug, Clone, PartialEq)]
 pub enum AppliedAugment {
     /// A random affine warp with its sampled parameters.
-    RandomAffine(RandomAffineParams),
+    RandomAffine(Vec<RandomAffineParams>),
     /// A color jitter with its sampled parameters.
-    ColorJitter(ColorJitterParams),
-    /// A random erasing with its optional erased region.
-    RandomErasing(Option<EraseRegion>),
+    ColorJitter(Vec<ColorJitterParams>),
+    /// A random erasing with the region erased from each image, if any.
+    RandomErasing(Vec<Option<EraseRegion>>),
 }
 
 /// Result of [`rand_augment`]: augmented image and the ordered applied operations.
@@ -58,7 +60,9 @@ pub struct RandAugmentResult {
 /// Apply a seeded sequence of random augmentations to an `[N, 3, H, W]` RGB image.
 ///
 /// Each step picks affine, color jitter or erasing uniformly with SplitMix64, then draws a
-/// child seed for it. The same seed always yields the same operations and parameters.
+/// child seed for it. The whole batch goes through the same sequence of operations, while
+/// each image gets its own parameters unless a sub-configuration sets `same_on_batch`. The
+/// same seed always yields the same operations and parameters.
 ///
 /// # Panics
 /// Panics if the image is not `[N, 3, H, W]` with non-zero dimensions, if `num_ops > 16`,

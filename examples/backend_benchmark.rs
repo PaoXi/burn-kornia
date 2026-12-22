@@ -137,6 +137,7 @@ fn main() {
             contrast: (0.8, 1.2),
             saturation: (0.8, 1.2),
             hue: (-15.0, 15.0),
+            same_on_batch: false,
         };
         color_jitter(x, config, 7).0.mean()
     });

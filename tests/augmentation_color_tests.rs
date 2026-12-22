@@ -2,8 +2,25 @@
 
 mod common;
 
-use burn_kornia::{color_jitter, ColorJitterConfig, ColorJitterParams};
+use burn::tensor::Tensor;
+use burn_kornia::{ColorJitterConfig, ColorJitterParams};
 use common::*;
+
+/// `color_jitter` with one draw for the whole batch, which every image must report.
+fn color_jitter(
+    image: Tensor<4>,
+    config: ColorJitterConfig,
+    seed: u64,
+) -> (Tensor<4>, ColorJitterParams) {
+    let n = image.dims()[0];
+    let config = ColorJitterConfig {
+        same_on_batch: true,
+        ..config
+    };
+    let (out, params) = burn_kornia::color_jitter(image, config, seed);
+    assert_eq!(params, vec![params[0]; n]);
+    (out, params[0])
+}
 
 fn identity() -> ColorJitterConfig {
     ColorJitterConfig::default()
@@ -20,6 +37,7 @@ fn config(
         contrast,
         saturation,
         hue,
+        same_on_batch: false,
     }
 }
 

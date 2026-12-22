@@ -1,13 +1,13 @@
 //! Seeded differentiable random erasing.
 //!
-//! A single rectangular region of the image is
+//! In each image, a rectangular region is
 //! replaced by a constant fill value with probability `p`. The mask is a
 //! constant tensor, so the output is differentiable with respect to the input
 //! image (gradient `1` outside the erased region, `0` inside it).
 
 use burn::tensor::{Device, Tensor, TensorData};
 
-use crate::augmentation::rng::Rng;
+use crate::augmentation::rng::{sample_batch, Rng};
 
 /// Configuration for [`random_erasing`].
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -20,6 +20,9 @@ pub struct RandomErasingConfig {
     pub aspect: (f32, f32),
     /// Constant fill value. Default `0.0`.
     pub value: f32,
+    /// Apply the first image's parameters to the whole batch (default `false`: each image
+    /// gets its own).
+    pub same_on_batch: bool,
 }
 
 impl Default for RandomErasingConfig {
@@ -29,6 +32,7 @@ impl Default for RandomErasingConfig {
             area: (0.02, 0.2),
             aspect: (0.3, 3.3),
             value: 0.0,
+            same_on_batch: false,
         }
     }
 }
@@ -76,13 +80,14 @@ fn validate(image: &Tensor<4>, config: &RandomErasingConfig) {
     );
 }
 
-/// Apply seeded random erasing to an `[N, C, H, W]` image tensor.
+/// Apply seeded random erasing to an `[N, C, H, W]` image tensor, returning the erased region
+/// of each image, or `None` where it was left unchanged.
 ///
 /// Returns the augmented image and the erased pixel region, if any.
 ///
 /// # Semantics
 /// A fresh `Rng` is created from `seed`. The draw order is fixed:
-/// 1. `u = next_f32()`. If `u >= p`, returns `(image.clone(), None)` with no
+/// 1. `u = next_f32()`. If `u >= p`, the image is left unchanged, with no
 ///    further draws.
 /// 2. `frac = range(area.0, area.1)`, `ratio = range(aspect.0, aspect.1)`.
 /// 3. `target_area = frac * H * W`;
@@ -92,13 +97,14 @@ fn validate(image: &Tensor<4>, config: &RandomErasingConfig) {
 ///    `left = floor((W - w + 1) * next_f32())`, clamped to `[0, W - w]`.
 ///
 /// The erased rectangle is `[top, top + height) x [left, left + width)` across
-/// all `N` batches and `C` channels. The fill is computed with tensor ops as
+/// all `C` channels. The fill is computed with tensor ops as
 /// `image * mask + (1 - mask) * value`, where `mask` is a constant `[N, 1, H, W]`
 /// tensor (ones outside, zeros inside) broadcast to `[N, C, H, W]` on
 /// `image.device()`. It is differentiable with respect to `image`: the gradient
 /// is `1` outside the erased region and `0` inside.
 ///
-/// Same `seed` yields the same region and output.
+/// The same `seed` yields the same regions and output. The returned `Vec` has `N` entries,
+/// also when `same_on_batch` is set.
 ///
 /// # Panics
 /// Panics with `random_erasing:` prefix if:
@@ -111,55 +117,62 @@ pub fn random_erasing(
     image: Tensor<4>,
     config: RandomErasingConfig,
     seed: u64,
-) -> (Tensor<4>, Option<EraseRegion>) {
+) -> (Tensor<4>, Vec<Option<EraseRegion>>) {
     validate(&image, &config);
 
     let [n, c, h_img, w_img] = image.dims();
     let mut rng = Rng::new(seed);
 
-    let u = rng.next_f32();
-    if u >= config.p {
-        return (image.clone(), None);
+    let regions = sample_batch(n, config.same_on_batch, || {
+        sample_region(&mut rng, &config, h_img, w_img)
+    });
+    if regions.iter().all(Option::is_none) {
+        return (image, regions);
+    }
+
+    // Constant [N, 1, H, W] mask: 1 outside the region, 0 inside.
+    let mut mask = vec![1.0f32; n * h_img * w_img];
+    for (i, region) in regions.iter().enumerate() {
+        let Some(r) = region else { continue };
+        for row in r.top..r.top + r.height {
+            let start = (i * h_img + row) * w_img + r.left;
+            mask[start..start + r.width].fill(0.0);
+        }
+    }
+    let device: Device = image.device();
+    let mask = Tensor::<4>::from_data(TensorData::new(mask, [n, 1, h_img, w_img]), &device)
+        .expand([n, c, h_img, w_img]);
+
+    let filled = mask.clone().neg().add_scalar(1.0).mul_scalar(config.value);
+    (image.mul(mask).add(filled), regions)
+}
+
+/// Draw the region to erase from one image, or `None` to leave it unchanged.
+fn sample_region(
+    rng: &mut Rng,
+    config: &RandomErasingConfig,
+    h_img: usize,
+    w_img: usize,
+) -> Option<EraseRegion> {
+    if rng.next_f32() >= config.p {
+        return None;
     }
 
     let frac = rng.range(config.area.0, config.area.1);
     let ratio = rng.range(config.aspect.0, config.aspect.1);
 
     let target_area = frac * (h_img as f32) * (w_img as f32);
-    let h_raw = (target_area / ratio).sqrt().round();
-    let w_raw = (target_area * ratio).sqrt().round();
-    let h = (h_raw as usize).clamp(1, h_img);
-    let w = (w_raw as usize).clamp(1, w_img);
+    let height = ((target_area / ratio).sqrt().round() as usize).clamp(1, h_img);
+    let width = ((target_area * ratio).sqrt().round() as usize).clamp(1, w_img);
 
-    let max_top = h_img - h;
-    let max_left = w_img - w;
-    let top = ((((max_top + 1) as f32) * rng.next_f32()).floor() as usize).min(max_top);
-    let left = ((((max_left + 1) as f32) * rng.next_f32()).floor() as usize).min(max_left);
+    let mut offset = |max: usize| (((max + 1) as f32 * rng.next_f32()) as usize).min(max);
+    let top = offset(h_img - height);
+    let left = offset(w_img - width);
 
-    let region = EraseRegion {
+    Some(EraseRegion {
         top,
         left,
-        height: h,
-        width: w,
-    };
-
-    // Constant [N, 1, H, W] mask: 1 outside the region, 0 inside.
-    let mut mask_data = vec![1.0f32; n * h_img * w_img];
-    for batch in 0..n {
-        let base = batch * h_img * w_img;
-        for row in top..(top + h) {
-            let row_base = base + row * w_img;
-            for col in left..(left + w) {
-                mask_data[row_base + col] = 0.0;
-            }
-        }
-    }
-    let device: Device = image.device();
-    let mask = Tensor::<4>::from_data(TensorData::new(mask_data, [n, 1, h_img, w_img]), &device)
-        .expand([n, c, h_img, w_img]);
-
-    let filled = mask.clone().neg().add_scalar(1.0).mul_scalar(config.value);
-    let out = image.mul(mask).add(filled);
-
-    (out, Some(region))
+        height,
+        width,
+    })
 }

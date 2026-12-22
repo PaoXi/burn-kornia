@@ -1,6 +1,6 @@
 //! Seeded random affine augmentation.
 
-use crate::augmentation::rng::Rng;
+use crate::augmentation::rng::{sample_batch, Rng};
 use crate::ops::warp_affine;
 use crate::types::{Interpolation, PaddingMode, WarpOptions};
 use burn::tensor::{Tensor, TensorData};
@@ -23,6 +23,9 @@ pub struct RandomAffineConfig {
     pub interpolation: Interpolation,
     /// `align_corners` convention passed to the warp (default `false`).
     pub align_corners: bool,
+    /// Apply the first image's parameters to the whole batch (default `false`: each image
+    /// gets its own).
+    pub same_on_batch: bool,
 }
 
 impl Default for RandomAffineConfig {
@@ -34,11 +37,12 @@ impl Default for RandomAffineConfig {
             padding: PaddingMode::Zeros,
             interpolation: Interpolation::Bilinear,
             align_corners: false,
+            same_on_batch: false,
         }
     }
 }
 
-/// Parameters sampled by [`random_affine`].
+/// Parameters sampled by [`random_affine`] for one image.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct RandomAffineParams {
     /// Sampled rotation in degrees, positive clockwise.
@@ -154,24 +158,23 @@ fn sampling_matrix(
     ]
 }
 
-/// Build a `[N, 2, 3]` tensor repeating `matrix` for every batch element on `device`.
-pub(crate) fn repeated_affine_tensor(
-    matrix: [[f32; 3]; 2],
-    n: usize,
+/// Stack the warp matrices of a batch into an `[N, 2, 3]` tensor on `device`.
+pub(crate) fn matrix_batch(
+    params: &[RandomAffineParams],
     device: &burn::tensor::Device,
 ) -> Tensor<3> {
-    let mut data = Vec::with_capacity(n * 6);
-    for _ in 0..n {
-        data.extend_from_slice(&matrix[0]);
-        data.extend_from_slice(&matrix[1]);
-    }
-    Tensor::from_data(TensorData::new(data, [n, 2, 3]), device)
+    let data: Vec<f32> = params
+        .iter()
+        .flat_map(|p| p.matrix.into_iter().flatten())
+        .collect();
+    Tensor::from_data(TensorData::new(data, [params.len(), 2, 3]), device)
 }
 
-/// Apply a seeded random affine warp, returning the augmented image and sampled parameters.
+/// Apply a seeded random affine warp, returning the augmented batch and the parameters
+/// sampled for each image.
 ///
-/// Draws are taken in the fixed order `angle_deg`, `translate_x`, `translate_y`, `scale`
-/// from a deterministic SplitMix64 `Rng` seeded with `seed`:
+/// For each image in turn, draws are taken in the fixed order `angle_deg`, `translate_x`,
+/// `translate_y`, `scale` from a deterministic SplitMix64 `Rng` seeded with `seed`:
 /// - `angle_deg = range(degrees.0, degrees.1)`
 /// - `translate_x = range(-translate.0, translate.0)`
 /// - `translate_y = range(-translate.1, translate.1)`
@@ -181,9 +184,11 @@ pub(crate) fn repeated_affine_tensor(
 /// meaning as in Kornia's `RandomAffine`: positive angles turn clockwise, scales above 1
 /// enlarge, and positive translations move right and down. This happens in pixel space, so
 /// non-square images are not sheared. [`RandomAffineParams::matrix`] holds the matching
-/// warp matrix. Every image in the batch gets the same transform. The output has the same `[N, C, H, W]` shape as the input
-/// and is differentiable with respect to the image; the sampled parameters are host
-/// constants.
+/// warp matrix.
+///
+/// The output has the same `[N, C, H, W]` shape as the input and is differentiable with
+/// respect to the image; the sampled parameters are host constants. The returned `Vec` has
+/// `N` entries, also when `same_on_batch` is set.
 ///
 /// # Panics
 /// Panics if any image dimension is zero, if any config range endpoint is non-finite, if
@@ -193,42 +198,37 @@ pub fn random_affine(
     image: Tensor<4>,
     config: RandomAffineConfig,
     seed: u64,
-) -> (Tensor<4>, RandomAffineParams) {
+) -> (Tensor<4>, Vec<RandomAffineParams>) {
     validate(&image, &config, "random_affine");
     let [n, _c, h, w] = image.dims();
 
     let mut rng = Rng::new(seed);
-    let angle_deg = rng.range(config.degrees.0, config.degrees.1);
-    let translate_x = rng.range(-config.translate.0, config.translate.0);
-    let translate_y = rng.range(-config.translate.1, config.translate.1);
-    let scale = rng.range(config.scale.0, config.scale.1);
-
-    let matrix = sampling_matrix(
-        (h, w),
-        angle_deg,
-        (translate_x, translate_y),
-        scale,
-        config.align_corners,
-    );
-
-    let device = image.device();
-    let affine = repeated_affine_tensor(matrix, n, &device);
-    let options = WarpOptions {
-        interpolation: config.interpolation,
-        padding: config.padding,
-        align_corners: config.align_corners,
-    };
-    let out = warp_affine(image, affine, (h, w), options);
-
-    (
-        out,
+    let params = sample_batch(n, config.same_on_batch, || {
+        let angle_deg = rng.range(config.degrees.0, config.degrees.1);
+        let translate_x = rng.range(-config.translate.0, config.translate.0);
+        let translate_y = rng.range(-config.translate.1, config.translate.1);
+        let scale = rng.range(config.scale.0, config.scale.1);
         RandomAffineParams {
             angle_deg,
             translate_x,
             translate_y,
             scale,
-            matrix,
+            matrix: sampling_matrix(
+                (h, w),
+                angle_deg,
+                (translate_x, translate_y),
+                scale,
+                config.align_corners,
+            ),
             align_corners: config.align_corners,
-        },
-    )
+        }
+    });
+
+    let matrix = matrix_batch(&params, &image.device());
+    let options = WarpOptions {
+        interpolation: config.interpolation,
+        padding: config.padding,
+        align_corners: config.align_corners,
+    };
+    (warp_affine(image, matrix, (h, w), options), params)
 }

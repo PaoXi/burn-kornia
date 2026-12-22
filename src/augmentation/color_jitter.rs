@@ -5,9 +5,9 @@
 //! pure tensor operations (no host reads of tensor values) so gradients flow
 //! back to the input image.
 
-use burn::tensor::Tensor;
+use burn::tensor::{Tensor, TensorData};
 
-use crate::augmentation::rng::Rng;
+use crate::augmentation::rng::{sample_batch, Rng};
 
 /// Configuration for [`color_jitter`].
 ///
@@ -25,6 +25,9 @@ pub struct ColorJitterConfig {
     /// Hue shift range in degrees, applied by rotating chroma in YIQ space;
     /// default `(0.0, 0.0)`.
     pub hue: (f32, f32),
+    /// Apply the first image's parameters to the whole batch (default `false`: each image
+    /// gets its own).
+    pub same_on_batch: bool,
 }
 
 impl Default for ColorJitterConfig {
@@ -34,11 +37,12 @@ impl Default for ColorJitterConfig {
             contrast: (1.0, 1.0),
             saturation: (1.0, 1.0),
             hue: (0.0, 0.0),
+            same_on_batch: false,
         }
     }
 }
 
-/// Parameters sampled by [`color_jitter`].
+/// Parameters sampled by [`color_jitter`] for one image.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct ColorJitterParams {
     /// Sampled brightness factor (multiplies the whole image).
@@ -125,28 +129,22 @@ fn hue_matrix(hue_deg: f32) -> [[f32; 3]; 3] {
     out
 }
 
-/// Apply a host-computed 3x3 color matrix to the RGB channels of `x` via
-/// channel slicing and tensor mul/add only (no host reads, differentiable).
-fn apply_rgb_matrix(x: &Tensor<4>, m: [[f32; 3]; 3]) -> Tensor<4> {
-    let r = x.clone().slice_dim(1, 0..1);
-    let g = x.clone().slice_dim(1, 1..2);
-    let b = x.clone().slice_dim(1, 2..3);
-    let row = |i: usize| -> Tensor<4> {
-        r.clone()
-            .mul_scalar(m[i][0])
-            .add(g.clone().mul_scalar(m[i][1]))
-            .add(b.clone().mul_scalar(m[i][2]))
-    };
-    Tensor::cat(vec![row(0), row(1), row(2)], 1)
+/// Multiply the RGB channels of each image by its own 3x3 matrix.
+fn apply_rgb_matrices(x: Tensor<4>, matrices: &[[[f32; 3]; 3]]) -> Tensor<4> {
+    let [n, c, h, w] = x.dims();
+    let data: Vec<f32> = matrices.iter().flatten().flatten().copied().collect();
+    let m = Tensor::<3>::from_data(TensorData::new(data, [n, 3, 3]), &x.device());
+    m.matmul(x.reshape([n, c, h * w])).reshape([n, c, h, w])
 }
 
 /// Apply seeded, differentiable color jitter to an `[N, 3, H, W]` RGB tensor.
 ///
 /// Parameters are sampled from `config` with a deterministic SplitMix64 `Rng` in the
 /// fixed draw order:
-/// `brightness`, `contrast`, `saturation`, `hue_deg`. The returned
-/// [`ColorJitterParams`] are the sampled values; the same `seed` and config
-/// always produce identical parameters and outputs.
+/// `brightness`, `contrast`, `saturation`, `hue_deg`, for each image in turn. The returned
+/// `Vec` holds the sampled values of each image and has `N` entries, also when
+/// `same_on_batch` is set. The same `seed` and config always produce identical parameters and
+/// outputs.
 ///
 /// The sampled parameters are then applied to the image in this fixed order,
 /// using only tensor operations (no host reads of tensor values; the result is
@@ -159,9 +157,8 @@ fn apply_rgb_matrix(x: &Tensor<4>, m: [[f32; 3]; 3]) -> Tensor<4> {
 ///    `x = gray + (x - gray) * saturation`.
 /// 4. **hue**: rotate chroma around the achromatic axis in YIQ space by
 ///    `hue_deg`: `I' = cos θ I - sin θ Q`, `Q' = sin θ I + cos θ Q`, implemented
-///    as a host-computed 3x3 RGB matrix applied to channel slices with tensor
-///    ops. A zero hue shift (including the all-default config) leaves the image
-///    unchanged.
+///    as a host-computed 3x3 RGB matrix per image. A zero hue shift (including the
+///    all-default config) leaves the image unchanged.
 ///
 /// The result is not clamped, so it can leave `[0, 1]`.
 ///
@@ -174,28 +171,32 @@ pub fn color_jitter(
     image: Tensor<4>,
     config: ColorJitterConfig,
     seed: u64,
-) -> (Tensor<4>, ColorJitterParams) {
+) -> (Tensor<4>, Vec<ColorJitterParams>) {
     validate(&image, &config);
+
+    let n = image.dims()[0];
+    let device = image.device();
 
     // Fixed RNG draw order: brightness, contrast, saturation, hue_deg.
     let mut rng = Rng::new(seed);
-    let brightness = rng.range(config.brightness.0, config.brightness.1);
-    let contrast = rng.range(config.contrast.0, config.contrast.1);
-    let saturation = rng.range(config.saturation.0, config.saturation.1);
-    let hue_deg = rng.range(config.hue.0, config.hue.1);
-    let params = ColorJitterParams {
-        brightness,
-        contrast,
-        saturation,
-        hue_deg,
+    let params = sample_batch(n, config.same_on_batch, || ColorJitterParams {
+        brightness: rng.range(config.brightness.0, config.brightness.1),
+        contrast: rng.range(config.contrast.0, config.contrast.1),
+        saturation: rng.range(config.saturation.0, config.saturation.1),
+        hue_deg: rng.range(config.hue.0, config.hue.1),
+    });
+    // One factor per image, as an [N, 1, 1, 1] tensor.
+    let factor = |get: fn(&ColorJitterParams) -> f32| {
+        let data: Vec<f32> = params.iter().map(get).collect();
+        Tensor::<4>::from_data(TensorData::new(data, [n, 1, 1, 1]), &device)
     };
 
-    // 1. Brightness: multiplicative scalar.
-    let mut x = image.mul_scalar(brightness);
+    // 1. Brightness: multiplicative factor.
+    let mut x = image.mul(factor(|p| p.brightness));
 
     // 2. Contrast around the per-image mean over (C, H, W).
     let mean = x.clone().mean_dims(&[1, 2, 3]); // [N, 1, 1, 1]
-    x = x.sub(mean.clone()).mul_scalar(contrast).add(mean);
+    x = x.sub(mean.clone()).mul(factor(|p| p.contrast)).add(mean);
 
     // 3. Saturation around BT.601 gray.
     let r = x.clone().slice_dim(1, 0..1);
@@ -205,11 +206,12 @@ pub fn color_jitter(
         .mul_scalar(0.299)
         .add(g.mul_scalar(0.587))
         .add(b.mul_scalar(0.114));
-    x = gray.clone().add(x.sub(gray.clone()).mul_scalar(saturation));
+    x = gray.clone().add(x.sub(gray).mul(factor(|p| p.saturation)));
 
-    // 4. Hue rotation in YIQ space via host-computed 3x3 RGB matrix.
-    if hue_deg != 0.0 {
-        x = apply_rgb_matrix(&x, hue_matrix(hue_deg));
+    // 4. Hue rotation in YIQ space via host-computed 3x3 RGB matrices.
+    if params.iter().any(|p| p.hue_deg != 0.0) {
+        let matrices: Vec<_> = params.iter().map(|p| hue_matrix(p.hue_deg)).collect();
+        x = apply_rgb_matrices(x, &matrices);
     }
 
     (x, params)

@@ -1,6 +1,6 @@
 //! Label-aware helpers synchronized with [`crate::random_affine`].
 
-use crate::augmentation::random_affine::{half_extent, repeated_affine_tensor, RandomAffineParams};
+use crate::augmentation::random_affine::{half_extent, matrix_batch, RandomAffineParams};
 use crate::ops::warp_affine;
 use crate::types::{Interpolation, PaddingMode, WarpOptions};
 use burn::tensor::Tensor;
@@ -50,13 +50,14 @@ fn map_point(
     [to_pixels(nx_out, out_hw.1), to_pixels(ny_out, out_hw.0)]
 }
 
-/// Transform bounding boxes from input-image pixel coordinates to output-image pixel
-/// coordinates using the inverse of the affine augmentation, then clamp to output bounds.
+/// Transform the bounding boxes of one image from input-image pixel coordinates to
+/// output-image pixel coordinates using the inverse of the affine augmentation, then clamp to
+/// output bounds.
 ///
 /// Each box is transformed by mapping its four corners through
-/// [`RandomAffineParams::inverse`] (pixel centers are at `i + 0.5`), taking the axis-aligned min/max, and clamping to
-/// `[0, out_w] x [0, out_h]`. A box that falls entirely outside can collapse to zero area.
-/// Output order and length match the input.
+/// [`RandomAffineParams::inverse`] (pixel centers are at `i + 0.5`), taking the axis-aligned
+/// min/max, and clamping to `[0, out_w] x [0, out_h]`. A box that falls entirely outside can
+/// collapse to zero area. Output order and length match the input.
 ///
 /// # Panics
 /// Panics if any input/output dimension is zero, if a box has non-finite coordinates, or
@@ -114,8 +115,8 @@ pub fn transform_bboxes(
         .collect()
 }
 
-/// Transform keypoints (pixel coordinates, `[[x, y], ...]`) from input to output image
-/// coordinates using the inverse affine augmentation (not clamped).
+/// Transform the keypoints of one image (pixel coordinates, `[[x, y], ...]`) from input to
+/// output image coordinates using the inverse affine augmentation (not clamped).
 ///
 /// Pixel centers are at `i + 0.5`. Points are normalized, transformed by
 /// [`RandomAffineParams::inverse`], and mapped back to output pixels. Output points may
@@ -144,20 +145,20 @@ pub fn transform_keypoints(
         .collect()
 }
 
-/// Warp a label mask with nearest-neighbor interpolation using the same affine transform
-/// as [`crate::random_affine`].
+/// Warp a batch of label masks with nearest-neighbor interpolation, using the parameters
+/// that [`crate::random_affine`] returned for each image.
 ///
-/// Uses `params.align_corners` and the supplied padding mode. The affine matrix
-/// `params.matrix` is repeated for every batch element and applied through
-/// [`crate::ops::warp_affine`], so the output has shape `[N, C, out_h, out_w]`.
+/// Mask `i` is warped with `params[i]` and the supplied padding mode. The output has shape
+/// `[N, C, out_h, out_w]`.
 /// Burn autodiff only supports bilinear grid sampling, so call this on a plain
 /// (non-autodiff) Flex device for label masks.
 ///
 /// # Panics
-/// Panics if any mask dimension is zero or if `out_hw` has a zero dimension.
+/// Panics if any mask dimension is zero, if `out_hw` has a zero dimension, if `params` does
+/// not have one entry per mask, or if the entries mix `align_corners` conventions.
 pub fn transform_mask(
     mask: Tensor<4>,
-    params: &RandomAffineParams,
+    params: &[RandomAffineParams],
     out_hw: (usize, usize),
     padding: PaddingMode,
 ) -> Tensor<4> {
@@ -168,11 +169,21 @@ pub fn transform_mask(
     );
     validate_hw(out_hw, "transform_mask", "out_hw");
     let device = mask.device();
-    let affine = repeated_affine_tensor(params.matrix, n, &device);
+    assert!(
+        params.len() == n,
+        "transform_mask: expected one set of parameters per mask ({n}), got {}",
+        params.len()
+    );
+    let align_corners = params[0].align_corners;
+    assert!(
+        params.iter().all(|p| p.align_corners == align_corners),
+        "transform_mask: params must share one align_corners convention"
+    );
+    let affine = matrix_batch(params, &device);
     let options = WarpOptions {
         interpolation: Interpolation::Nearest,
         padding,
-        align_corners: params.align_corners,
+        align_corners,
     };
     warp_affine(mask, affine, out_hw, options)
 }

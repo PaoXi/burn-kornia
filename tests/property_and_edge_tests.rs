@@ -401,6 +401,7 @@ fn random_affine_replay_params_bounds_and_identity_config() {
         padding: PaddingMode::Border,
         interpolation: Interpolation::Bilinear,
         align_corners: false,
+        same_on_batch: false,
     };
     for seed in 0..8u64 {
         let (a, pa) = random_affine(img.clone(), cfg, seed);
@@ -412,21 +413,24 @@ fn random_affine_replay_params_bounds_and_identity_config() {
             to_vec(&b),
             "same seed must replay image (seed {seed})"
         );
-        assert!(pa.angle_deg >= -25.0 && pa.angle_deg <= 35.0);
-        assert!(pa.translate_x >= -0.2 && pa.translate_x <= 0.2);
-        assert!(pa.translate_y >= -0.1 && pa.translate_y <= 0.1);
-        assert!(pa.scale >= 0.7 && pa.scale <= 1.3);
-        // The image center moves by the sampled fraction of the width and height.
-        let (h, w) = (shape[2] as f32, shape[3] as f32);
-        let hw = (shape[2], shape[3]);
-        let q = transform_keypoints(&[[w / 2.0, h / 2.0]], &pa, hw, hw)[0];
-        assert_close(
-            &q,
-            &[w / 2.0 + pa.translate_x * w, h / 2.0 + pa.translate_y * h],
-            1e-4,
-            0.0,
-            "center translation",
-        );
+        assert_eq!(pa.len(), shape[0]);
+        for pa in &pa {
+            assert!(pa.angle_deg >= -25.0 && pa.angle_deg <= 35.0);
+            assert!(pa.translate_x >= -0.2 && pa.translate_x <= 0.2);
+            assert!(pa.translate_y >= -0.1 && pa.translate_y <= 0.1);
+            assert!(pa.scale >= 0.7 && pa.scale <= 1.3);
+            // The image center moves by the sampled fraction of the width and height.
+            let (h, w) = (shape[2] as f32, shape[3] as f32);
+            let hw = (shape[2], shape[3]);
+            let q = transform_keypoints(&[[w / 2.0, h / 2.0]], pa, hw, hw)[0];
+            assert_close(
+                &q,
+                &[w / 2.0 + pa.translate_x * w, h / 2.0 + pa.translate_y * h],
+                1e-4,
+                0.0,
+                "center translation",
+            );
+        }
     }
 
     // Identity config (0 degrees, 0 translate, scale 1) reproduces the input.
@@ -437,9 +441,10 @@ fn random_affine_replay_params_bounds_and_identity_config() {
         padding: PaddingMode::Zeros,
         interpolation: Interpolation::Bilinear,
         align_corners: false,
+        same_on_batch: false,
     };
     let (out, p) = random_affine(img, id_cfg, 42);
-    assert_eq!(p.angle_deg, 0.0);
+    assert!(p.iter().all(|p| p.angle_deg == 0.0));
     assert_close(
         &to_vec(&out),
         &data,
@@ -463,10 +468,13 @@ fn color_jitter_identity_config_and_replay() {
             v.iter().all(|x| x.is_finite()),
             "non-finite color_jitter output"
         );
-        assert!((params.brightness - 1.0).abs() < 1e-6);
-        assert!((params.contrast - 1.0).abs() < 1e-6);
-        assert!((params.saturation - 1.0).abs() < 1e-6);
-        assert!(params.hue_deg.abs() < 1e-6);
+        assert_eq!(params.len(), shape[0]);
+        for p in &params {
+            assert!((p.brightness - 1.0).abs() < 1e-6);
+            assert!((p.contrast - 1.0).abs() < 1e-6);
+            assert!((p.saturation - 1.0).abs() < 1e-6);
+            assert!(p.hue_deg.abs() < 1e-6);
+        }
         // All-identity params => unchanged within 1e-5.
         assert_close(
             &v,
@@ -482,13 +490,16 @@ fn color_jitter_identity_config_and_replay() {
             contrast: (0.7, 1.3),
             saturation: (0.5, 1.5),
             hue: (-20.0, 20.0),
+            same_on_batch: false,
         };
         let (a, pa) = color_jitter(img.clone(), cfg, 99);
         let (b, pb) = color_jitter(img.clone(), cfg, 99);
         assert_eq!(pa, pb);
         assert_eq!(to_vec(&a), to_vec(&b));
-        assert!(pa.brightness >= 0.6 && pa.brightness <= 1.4);
-        assert!(pa.hue_deg >= -20.0 && pa.hue_deg <= 20.0);
+        for p in &pa {
+            assert!(p.brightness >= 0.6 && p.brightness <= 1.4);
+            assert!(p.hue_deg >= -20.0 && p.hue_deg <= 20.0);
+        }
     }
 }
 
@@ -505,7 +516,7 @@ fn random_erasing_p0_none_and_p1_some_and_replay() {
     };
     for seed in 0..10u64 {
         let (out, region) = random_erasing(img.clone(), p0, seed);
-        assert!(region.is_none(), "p=0 must return None (seed {seed})");
+        assert_eq!(region, [None; 2], "p=0 must return None (seed {seed})");
         assert_eq!(out.dims(), shape);
         assert_eq!(to_vec(&out), data, "p=0 must leave image unchanged");
     }
@@ -517,13 +528,15 @@ fn random_erasing_p0_none_and_p1_some_and_replay() {
     for seed in 0..10u64 {
         let (a, ra) = random_erasing(img.clone(), p1, seed);
         let (b, rb) = random_erasing(img.clone(), p1, seed);
-        let r = ra.expect("p=1 must return Some(region)");
         assert_eq!(ra, rb);
         assert_eq!(to_vec(&a), to_vec(&b));
-        assert!(r.height >= 1 && r.height <= shape[2]);
-        assert!(r.width >= 1 && r.width <= shape[3]);
-        assert!(r.top + r.height <= shape[2]);
-        assert!(r.left + r.width <= shape[3]);
+        for r in ra {
+            let r = r.expect("p=1 must return Some(region)");
+            assert!(r.height >= 1 && r.height <= shape[2]);
+            assert!(r.width >= 1 && r.width <= shape[3]);
+            assert!(r.top + r.height <= shape[2]);
+            assert!(r.left + r.width <= shape[3]);
+        }
     }
 }
 
@@ -546,6 +559,7 @@ fn rand_augment_determinism_bounds_and_num_ops_zero() {
             contrast: (0.8, 1.2),
             saturation: (0.8, 1.2),
             hue: (-10.0, 10.0),
+            same_on_batch: false,
         },
         erasing: RandomErasingConfig {
             p: 0.5,
@@ -586,10 +600,12 @@ fn keypoint_roundtrip_with_synthetic_inverse_params() {
         padding: PaddingMode::Border,
         interpolation: Interpolation::Bilinear,
         align_corners: false,
+        same_on_batch: false,
     };
     let mut lcg = Lcg::new(42);
     for seed in 0..6u64 {
         let (_warped, params) = random_affine(img.clone(), cfg, seed);
+        let params = params[0];
         let points: Vec<[f32; 2]> = (0..8)
             .map(|_| [lcg.unit() * in_hw.1 as f32, lcg.unit() * in_hw.0 as f32])
             .collect();
@@ -631,10 +647,12 @@ fn bbox_clamped_within_output_bounds() {
         padding: PaddingMode::Zeros,
         interpolation: Interpolation::Bilinear,
         align_corners: false,
+        same_on_batch: false,
     };
     let mut lcg = Lcg::new(77);
     for seed in 0..12u64 {
         let (_w, params) = random_affine(img.clone(), cfg, seed);
+        let params = params[0];
         // Boxes deliberately near/over the borders, plus in-bounds boxes.
         let boxes = vec![
             BBox {
@@ -830,7 +848,7 @@ fn edge_1x1_filters_losses_and_augmentations() {
         },
         5,
     );
-    let r = er.1.expect("p=1 1x1 must erase");
+    let r = er.1[0].expect("p=1 1x1 must erase");
     assert_eq!((r.top, r.left, r.height, r.width), (0, 0, 1, 1));
     assert_eq!(to_vec(&er.0), vec![0.0]);
 
@@ -843,6 +861,7 @@ fn edge_1x1_filters_losses_and_augmentations() {
             contrast: (0.5, 1.5),
             saturation: (0.5, 1.5),
             hue: (-30.0, 30.0),
+            same_on_batch: false,
         },
         3,
     );

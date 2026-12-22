@@ -4,12 +4,28 @@ mod common;
 
 use burn::tensor::{Device, Tensor};
 use burn_kornia::augmentation::{
-    random_affine, transform_bboxes, transform_keypoints, transform_mask, BBox, RandomAffineConfig,
+    transform_bboxes, transform_keypoints, transform_mask, BBox, RandomAffineConfig,
     RandomAffineParams,
 };
 use burn_kornia::ops::warp_affine;
 use burn_kornia::{Interpolation, PaddingMode, WarpOptions};
 use common::*;
+
+/// `random_affine` with one draw for the whole batch, which every image must report.
+fn random_affine(
+    image: Tensor<4>,
+    config: RandomAffineConfig,
+    seed: u64,
+) -> (Tensor<4>, RandomAffineParams) {
+    let n = image.dims()[0];
+    let config = RandomAffineConfig {
+        same_on_batch: true,
+        ..config
+    };
+    let (out, params) = burn_kornia::random_affine(image, config, seed);
+    assert_eq!(params, vec![params[0]; n]);
+    (out, params[0])
+}
 
 fn affine_from_matrix(matrix: [[f32; 3]; 2], n: usize, device: &Device) -> Tensor<3> {
     let mut data = Vec::with_capacity(n * 6);
@@ -75,6 +91,7 @@ fn sampled_params_within_configured_ranges() {
         padding: PaddingMode::Border,
         interpolation: Interpolation::Bilinear,
         align_corners: false,
+        same_on_batch: false,
     };
     for seed in 0..20u64 {
         let (_out, p) = random_affine(img.clone(), cfg, seed);
@@ -113,6 +130,7 @@ fn identity_config_matches_input() {
             padding: PaddingMode::Zeros,
             interpolation: Interpolation::Bilinear,
             align_corners,
+            same_on_batch: false,
         };
         let (out, p) = random_affine(img.clone(), cfg, 42);
         assert_eq!(p.angle_deg, 0.0);
@@ -143,6 +161,7 @@ fn known_90_degree_rotation_align_corners_true() {
         padding: PaddingMode::Zeros,
         interpolation: Interpolation::Bilinear,
         align_corners: true,
+        same_on_batch: false,
     };
     let (out, p) = random_affine(img.clone(), cfg, 0);
     let c = (90.0f32.to_radians()).cos();
@@ -199,6 +218,7 @@ fn gradient_matches_finite_difference_wrt_image() {
         padding: PaddingMode::Zeros,
         interpolation: Interpolation::Bilinear,
         align_corners: false,
+        same_on_batch: false,
     };
     let seed = 7u64;
     let weights = [0.5f32, 1.0, 1.5, 2.0, 2.5, 3.0, 3.5, 4.0, 4.5];
@@ -481,12 +501,12 @@ fn transform_mask_identity_and_resize() {
         scale: 1.0,
         matrix: [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0]],
     };
-    let out = transform_mask(mask.clone(), &identity, (4, 4), PaddingMode::Zeros);
+    let out = transform_mask(mask.clone(), &[identity], (4, 4), PaddingMode::Zeros);
     assert_eq!(out.dims(), [1, 1, 4, 4]);
     assert_close(&to_vec(&out), &mask_data, 1e-6, 0.0, "identity mask exact");
 
     // out_hw resize works (shape + nearest values from input).
-    let resized = transform_mask(mask.clone(), &identity, (2, 2), PaddingMode::Zeros);
+    let resized = transform_mask(mask.clone(), &[identity], (2, 2), PaddingMode::Zeros);
     assert_eq!(resized.dims(), [1, 1, 2, 2]);
     let rv = to_vec(&resized);
     // Every output value must be an exact input value under nearest interpolation.
@@ -498,7 +518,7 @@ fn transform_mask_identity_and_resize() {
     }
     // Constant mask stays constant when resized.
     let const_mask = tensor4(&[3.5f32; 32], [1, 2, 4, 4]);
-    let rc = transform_mask(const_mask, &identity, (3, 5), PaddingMode::Border);
+    let rc = transform_mask(const_mask, &[identity], (3, 5), PaddingMode::Border);
     assert_eq!(rc.dims(), [1, 2, 3, 5]);
     assert_close(
         &to_vec(&rc),
@@ -519,7 +539,7 @@ fn transform_mask_identity_and_resize() {
         scale: 1.0,
         matrix: [[1.0, 0.0, 0.5], [0.0, 1.0, 0.0]],
     };
-    let shifted = transform_mask(mask, &shifted_params, (4, 4), PaddingMode::Zeros);
+    let shifted = transform_mask(mask, &[shifted_params], (4, 4), PaddingMode::Zeros);
     assert_eq!(shifted.dims(), [1, 1, 4, 4]);
     let expected_shifted = vec![
         2.0f32, 3.0, 4.0, 0.0, 6.0, 7.0, 8.0, 0.0, 10.0, 11.0, 12.0, 0.0, 14.0, 15.0, 16.0, 0.0,
@@ -635,7 +655,7 @@ fn panic_zero_out_hw_mask() {
         scale: 1.0,
         matrix: [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0]],
     };
-    let _ = transform_mask(mask, &p, (0, 4), PaddingMode::Zeros);
+    let _ = transform_mask(mask, &[p], (0, 4), PaddingMode::Zeros);
 }
 
 #[test]

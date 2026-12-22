@@ -37,3 +37,16 @@ impl Rng {
         }
     }
 }
+
+/// Draw parameters for `n` images: one draw each, or a single repeated draw.
+pub(crate) fn sample_batch<T: Clone>(
+    n: usize,
+    same_on_batch: bool,
+    mut draw: impl FnMut() -> T,
+) -> Vec<T> {
+    if same_on_batch {
+        vec![draw(); n]
+    } else {
+        (0..n).map(|_| draw()).collect()
+    }
+}

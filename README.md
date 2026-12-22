@@ -96,6 +96,10 @@ Images are `[N, C, H, W]` tensors of `f32`. The SSIM losses expect values in `[0
 | `rand_augment(image, config, seed)` | random sequence of the above, without a global magnitude |
 | `transform_bboxes`, `transform_keypoints`, `transform_mask` | apply the sampled affine to labels; not differentiable |
 
+Each image in a batch gets its own random parameters, returned as a `Vec` with one entry per
+image. Set `same_on_batch` in the config to share one draw. `rand_augment` applies the same
+sequence of operations to the whole batch, with separate parameters for each image.
+
 ## Conventions
 
 - Grids are `(x, y)` in `[-1, 1]` with `(-1, -1)` at the top left, as in PyTorch's `grid_sample`.
@@ -121,7 +125,6 @@ Known differences, including functions that share a name but not a convention:
 | `laplacian` | 4-neighbour kernel, not normalized | 8-neighbour kernel, normalized |
 | `remap` | one normalized `[N,H,W,2]` grid | separate x and y maps, in pixels |
 | `align_corners` in warps | `false` by default | `true` by default |
-| augmentation parameters | one draw per batch ([#7](https://github.com/PaoXi/burn-kornia/issues/7)) | one draw per image |
 | `color_jitter` | fixed order, no clamping | random order, clamped to `[0, 1]` |
 | `charbonnier` | `sqrt(d^2 + eps^2)` | `sqrt(d^2 + 1) - 1` |
 | hue jitter | rotation in YIQ | shift in HSV |

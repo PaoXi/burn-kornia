@@ -5,9 +5,25 @@ mod common;
 use std::panic::{catch_unwind, AssertUnwindSafe};
 
 use burn::tensor::{Device, Tensor};
-use burn_kornia::{random_erasing, EraseRegion, RandomErasingConfig};
+use burn_kornia::{EraseRegion, RandomErasingConfig};
 
 use common::*;
+
+/// `random_erasing` with one draw for the whole batch, which every image must report.
+fn random_erasing(
+    image: Tensor<4>,
+    config: RandomErasingConfig,
+    seed: u64,
+) -> (Tensor<4>, Option<EraseRegion>) {
+    let n = image.dims()[0];
+    let config = RandomErasingConfig {
+        same_on_batch: true,
+        ..config
+    };
+    let (out, params) = burn_kornia::random_erasing(image, config, seed);
+    assert_eq!(params, vec![params[0]; n]);
+    (out, params[0])
+}
 
 fn cfg(p: f32, area: (f32, f32), aspect: (f32, f32), value: f32) -> RandomErasingConfig {
     RandomErasingConfig {
@@ -15,6 +31,7 @@ fn cfg(p: f32, area: (f32, f32), aspect: (f32, f32), value: f32) -> RandomErasin
         area,
         aspect,
         value,
+        same_on_batch: false,
     }
 }
 
