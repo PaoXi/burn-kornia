@@ -260,6 +260,25 @@ for seed in (1, 2, 3):
             align_corners=align,
         )
 
+NOISE = 2 * torch.rand(2, 2, *IMAGE.shape[-2:]) - 1
+for kernel, sigma, alpha in (((63, 63), (32.0, 32.0), (1.0, 1.0)), ((5, 3), (1.5, 0.8), (0.4, 0.7))):
+    for padding, align in (("zeros", False), ("border", True)):
+        case(
+            "elastic_transform2d",
+            "kornia.geometry.transform.elastic_transform2d",
+            lambda image, noise, k=kernel, s=sigma, a=alpha, p=padding, c=align: (
+                kornia.geometry.transform.elastic_transform2d(
+                    image, noise, k, s, a, align_corners=c, padding_mode=p
+                )
+            ),
+            {"image": IMAGE, "noise": NOISE},
+            kernel_size=kernel,
+            sigma=sigma,
+            alpha=alpha,
+            padding=padding,
+            align_corners=align,
+        )
+
 out = Path(__file__).with_name("kornia.json")
 out.write_text(
     json.dumps(

@@ -7,10 +7,10 @@ mod common;
 
 use burn::tensor::Tensor;
 use burn_kornia::{
-    crop, flip, gaussian_blur2d, get_perspective_transform, psnr, random_affine,
-    random_perspective, remap, resize, rgb_to_gray, rot90, sobel, ssim_map, warp_affine,
-    warp_perspective, FlipAxis, PaddingMode, RandomAffineConfig, RandomPerspectiveConfig,
-    WarpOptions,
+    crop, elastic_transform2d, flip, gaussian_blur2d, get_perspective_transform, psnr,
+    random_affine, random_perspective, remap, resize, rgb_to_gray, rot90, sobel, ssim_map,
+    warp_affine, warp_perspective, ElasticOptions, FlipAxis, PaddingMode, RandomAffineConfig,
+    RandomPerspectiveConfig, WarpOptions,
 };
 use common::{assert_close, autodiff_device, tensor3_on, tensor4_on, to_vec};
 use serde_json::Value;
@@ -219,6 +219,29 @@ fn random_affine_matches_kornia() {
             ..Default::default()
         };
         random_affine(image, config, p["seed"].as_u64().unwrap()).0
+    });
+}
+
+#[test]
+fn elastic_transform2d_matches_kornia() {
+    check("elastic_transform2d", |case| {
+        let (image, noise, p) = (
+            input4(case, "image"),
+            input4(case, "noise"),
+            &case["params"],
+        );
+        let pair = |name: &str| {
+            let at = |i: usize| p[name][i].as_f64().unwrap() as f32;
+            (at(0), at(1))
+        };
+        let config = ElasticOptions {
+            kernel_size: usize_pair(&p["kernel_size"]),
+            sigma: pair("sigma"),
+            alpha: pair("alpha"),
+            warp: options(p),
+        };
+        let out = elastic_transform2d(image.clone(), noise.clone(), config);
+        (out, vec![("image", image), ("noise", noise)])
     });
 }
 

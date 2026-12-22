@@ -1,6 +1,7 @@
 //! Differentiable vision operations on `[N, C, H, W]` tensors.
 
 mod color;
+mod elastic;
 pub(crate) mod filters;
 mod geometric;
 pub(crate) mod grid;
@@ -9,6 +10,7 @@ mod resize;
 mod warp;
 
 pub use color::rgb_to_gray;
+pub use elastic::{elastic_transform2d, ElasticOptions};
 pub use filters::{gaussian_blur2d, laplacian, sobel};
 pub use geometric::{crop, flip, rot90};
 pub use homography::get_perspective_transform;

@@ -15,7 +15,7 @@ an SSIM loss inside a model and train through it, like
 - **Learnable geometry**: affine, perspective and dense-flow warps with gradients to the image
   *and* to the transform.
 - **Image losses**: SSIM, MS-SSIM, Charbonnier and a combined photometric loss.
-- **Seeded augmentations**: affine, perspective, color jitter, erasing, MixUp, CutMix and a
+- **Seeded augmentations**: affine, perspective, elastic, color jitter, erasing, MixUp, CutMix and a
   simple RandAugment-style mix, with matching affine transforms for boxes, keypoints and masks.
 - **Checked against the originals**: outputs and gradients of the warps, most filters, PSNR, the
   SSIM map and the geometric augmentations are tested against real PyTorch and Kornia results.
@@ -74,6 +74,7 @@ Images are `[N, C, H, W]` tensors of `f32`. The SSIM losses expect values in `[0
 | `warp_perspective(image, matrix [N,3,3], out_hw, options)` | gradients to image and matrix |
 | `get_perspective_transform(points_src, points_dst)` | homography from 4 point pairs `[N,4,2]`, gradients to the points |
 | `remap(image, grid [N,H,W,2], options)` | gradients to image and grid |
+| `elastic_transform2d(image, noise, options)` | smooth non-rigid deformation, gradients to image and noise |
 | `resize(image, out_hw, options)` | clamps at the image edge |
 | `crop`, `flip`, `rot90` | |
 | `gaussian_blur2d(image, kernel_size, sigma, padding)` | odd kernel sizes |
@@ -93,6 +94,7 @@ Images are `[N, C, H, W]` tensors of `f32`. The SSIM losses expect values in `[0
 |---|---|
 | `random_affine(image, config, seed)` | rotation, translation, scale, as in Kornia |
 | `random_perspective(image, config, seed)` | moves the four corners inwards, as in Kornia |
+| `random_elastic_transform(image, options, seed)` | elastic deformation |
 | `color_jitter(image, config, seed)` | brightness, contrast, saturation, hue |
 | `random_erasing(image, config, seed)` | random rectangle fill |
 | `random_mixup(image, config, seed)` | blends pairs of images |
@@ -117,7 +119,7 @@ sequence of operations to the whole batch, with separate parameters for each ima
 
 `tests/kornia_parity.rs` checks outputs and gradients against PyTorch 2.16 and Kornia 0.9.2 for
 the warps, `remap`, `resize`, `gaussian_blur2d`, `sobel`, `rgb_to_gray`, `flip`, `rot90`, `psnr`,
-`ssim_map`, `get_perspective_transform`, `random_affine` and `random_perspective`.
+`ssim_map`, `get_perspective_transform`, `elastic_transform2d`, `random_affine` and `random_perspective`.
 
 Known differences, including functions that share a name but not a convention:
 
