@@ -7,10 +7,11 @@ pub mod ops;
 mod types;
 
 pub use augmentation::{
-    color_jitter, rand_augment, random_affine, random_erasing, random_perspective,
-    transform_bboxes, transform_keypoints, transform_mask, AppliedAugment, BBox, ColorJitterConfig,
-    ColorJitterParams, EraseRegion, RandAugmentConfig, RandAugmentResult, RandomAffineConfig,
-    RandomAffineParams, RandomErasingConfig, RandomPerspectiveConfig, RandomPerspectiveParams,
+    color_jitter, rand_augment, random_affine, random_cutmix, random_erasing, random_mixup,
+    random_perspective, transform_bboxes, transform_keypoints, transform_mask, AppliedAugment,
+    BBox, ColorJitterConfig, ColorJitterParams, CutMixParams, EraseRegion, MixConfig, MixUpParams,
+    RandAugmentConfig, RandAugmentResult, RandomAffineConfig, RandomAffineParams,
+    RandomErasingConfig, RandomPerspectiveConfig, RandomPerspectiveParams,
 };
 pub use losses::{
     charbonnier, ms_ssim, photometric_loss, psnr, ssim, ssim_map, PhotometricLossConfig,

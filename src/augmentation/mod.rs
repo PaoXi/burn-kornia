@@ -6,6 +6,7 @@
 
 mod color_jitter;
 mod labels;
+mod mix;
 mod rand_augment;
 mod random_affine;
 mod random_erasing;
@@ -14,6 +15,7 @@ mod rng;
 
 pub use color_jitter::{color_jitter, ColorJitterConfig, ColorJitterParams};
 pub use labels::{transform_bboxes, transform_keypoints, transform_mask, BBox};
+pub use mix::{random_cutmix, random_mixup, CutMixParams, MixConfig, MixUpParams};
 pub use rand_augment::{rand_augment, AppliedAugment, RandAugmentConfig, RandAugmentResult};
 pub use random_affine::{random_affine, RandomAffineConfig, RandomAffineParams};
 pub use random_erasing::{random_erasing, EraseRegion, RandomErasingConfig};

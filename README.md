@@ -15,8 +15,8 @@ an SSIM loss inside a model and train through it, like
 - **Learnable geometry**: affine, perspective and dense-flow warps with gradients to the image
   *and* to the transform.
 - **Image losses**: SSIM, MS-SSIM, Charbonnier and a combined photometric loss.
-- **Seeded augmentations**: affine, perspective, color jitter, erasing and a simple
-  RandAugment-style mix, with matching affine transforms for boxes, keypoints and masks.
+- **Seeded augmentations**: affine, perspective, color jitter, erasing, MixUp, CutMix and a
+  simple RandAugment-style mix, with matching affine transforms for boxes, keypoints and masks.
 - **Checked against the originals**: outputs and gradients of the warps, most filters, PSNR, the
   SSIM map and the geometric augmentations are tested against real PyTorch and Kornia results.
 
@@ -95,6 +95,8 @@ Images are `[N, C, H, W]` tensors of `f32`. The SSIM losses expect values in `[0
 | `random_perspective(image, config, seed)` | moves the four corners inwards, as in Kornia |
 | `color_jitter(image, config, seed)` | brightness, contrast, saturation, hue |
 | `random_erasing(image, config, seed)` | random rectangle fill |
+| `random_mixup(image, config, seed)` | blends pairs of images |
+| `random_cutmix(image, config, seed)` | pastes a rectangle from another image |
 | `rand_augment(image, config, seed)` | random sequence of affine, jitter and erasing, without a global magnitude |
 | `transform_bboxes`, `transform_keypoints`, `transform_mask` | apply the sampled affine to labels; not differentiable |
 
@@ -129,6 +131,7 @@ Known differences, including functions that share a name but not a convention:
 | `align_corners` in warps | `false` by default | `true` by default |
 | `color_jitter` | fixed order, no clamping | random order, clamped to `[0, 1]` |
 | `charbonnier` | `sqrt(d^2 + eps^2)` | `sqrt(d^2 + 1) - 1` |
+| MixUp and CutMix weight | `lambda` is the share of the original image | MixUp returns the share of the partner; CutMix does too by default |
 | hue jitter | rotation in YIQ | shift in HSV |
 
 `ms_ssim`, `laplacian`, `charbonnier`, `photometric_loss` and the other augmentations are tested
