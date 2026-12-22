@@ -163,6 +163,8 @@ fn apply_rgb_matrix(x: &Tensor<4>, m: [[f32; 3]; 3]) -> Tensor<4> {
 ///    ops. A zero hue shift (including the all-default config) leaves the image
 ///    unchanged.
 ///
+/// The result is not clamped, so it can leave `[0, 1]`.
+///
 /// # Panics
 /// Panics if the image shape is not `[N, 3, H, W]` (in particular `C != 3`),
 /// if any dimension is zero, if any config range endpoint is non-finite, if any

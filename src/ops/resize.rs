@@ -47,6 +47,15 @@ pub fn resize(image: Tensor<4>, out_hw: (usize, usize), options: WarpOptions) ->
 
     let device = image.device();
     let grid = crate::ops::grid::normalized_base_grid(n, out_hw, options.align_corners, &device);
+    // With `align_corners`, a single output pixel samples coordinate 0, as in PyTorch. The
+    // shared grid would sample the image center.
+    let first = |on: bool, coord: Tensor<4>| if on { coord.full_like(-1.0) } else { coord };
+    let x = first(
+        options.align_corners && out_w == 1,
+        grid.clone().slice_dim(3, 0..1),
+    );
+    let y = first(options.align_corners && out_h == 1, grid.slice_dim(3, 1..2));
+    let grid = Tensor::cat(vec![x, y], 3);
     let options = options.with_padding(PaddingMode::Border);
     image.grid_sample_2d(grid, options.to_burn_options())
 }

@@ -5,17 +5,6 @@ use crate::augmentation::random_affine::{random_affine, RandomAffineConfig, Rand
 use crate::augmentation::random_erasing::{random_erasing, EraseRegion, RandomErasingConfig};
 use burn::tensor::Tensor;
 
-/// Individual augmentation operations sampled by [`rand_augment`].
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum AugmentOp {
-    /// Random affine warp.
-    RandomAffine,
-    /// Differentiable color jitter.
-    ColorJitter,
-    /// Random rectangular erasing.
-    RandomErasing,
-}
-
 /// Configuration for [`rand_augment`].
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct RandAugmentConfig {
@@ -23,7 +12,8 @@ pub struct RandAugmentConfig {
     pub num_ops: usize,
     /// Configuration forwarded to [`random_affine`].
     pub affine: RandomAffineConfig,
-    /// Configuration forwarded to [`color_jitter`].
+    /// Configuration forwarded to [`color_jitter`] (default: brightness, contrast and
+    /// saturation in `(0.8, 1.2)`, hue in `(-18.0, 18.0)` degrees).
     pub color: ColorJitterConfig,
     /// Configuration forwarded to [`random_erasing`].
     pub erasing: RandomErasingConfig,
@@ -34,7 +24,12 @@ impl Default for RandAugmentConfig {
         Self {
             num_ops: 2,
             affine: RandomAffineConfig::default(),
-            color: ColorJitterConfig::default(),
+            color: ColorJitterConfig {
+                brightness: (0.8, 1.2),
+                contrast: (0.8, 1.2),
+                saturation: (0.8, 1.2),
+                hue: (-18.0, 18.0),
+            },
             erasing: RandomErasingConfig::default(),
         }
     }

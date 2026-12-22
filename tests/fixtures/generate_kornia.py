@@ -164,6 +164,64 @@ case(
     sigma=1.5,
 )
 
+# A single output pixel along an axis samples coordinate 0 when align_corners=True.
+for hw in ((1, 4), (5, 1), (1, 1)):
+    for align in (False, True):
+        case(
+            "resize",
+            "kornia.geometry.transform.resize",
+            lambda image, hw=hw, align=align: kornia.geometry.transform.resize(
+                image, hw, interpolation="bilinear", align_corners=align, antialias=False
+            ),
+            {"image": IMAGE},
+            out_hw=hw,
+            align_corners=align,
+        )
+
+
+def uniform_draws(seed, count):
+    """The first `count` values of the crate's SplitMix64 `Rng::next_f32`."""
+    mask, state, draws = (1 << 64) - 1, seed, []
+    for _ in range(count):
+        state = (state + 0x9E3779B97F4A7C15) & mask
+        z = state
+        z = ((z ^ (z >> 30)) * 0xBF58476D1CE4E5B9) & mask
+        z = ((z ^ (z >> 27)) * 0x94D049BB133111EB) & mask
+        draws.append(((z ^ (z >> 31)) >> 40) / (1 << 24))
+    return draws
+
+
+# Give Kornia the values that `random_affine` samples for each seed.
+DEGREES, TRANSLATE, SCALE = (-60.0, 60.0), (0.2, 0.3), (0.6, 1.6)
+for seed in (1, 2, 3):
+    for align in (False, True):
+        a, x, y, s = uniform_draws(seed, 4)
+        height, width = IMAGE.shape[-2:]
+        shift = [(2 * x - 1) * TRANSLATE[0] * width, (2 * y - 1) * TRANSLATE[1] * height]
+
+        def random_affine_ref(image, align=align, a=a, s=s, shift=shift):
+            aug = kornia.augmentation.RandomAffine(
+                DEGREES, TRANSLATE, SCALE, p=1.0, align_corners=align
+            )
+            params = aug.forward_parameters(image.shape)
+            n = image.shape[0]
+            params["angle"] = torch.full((n,), DEGREES[0] + (DEGREES[1] - DEGREES[0]) * a)
+            params["scale"] = torch.full((n, 2), SCALE[0] + (SCALE[1] - SCALE[0]) * s)
+            params["translations"] = torch.tensor([shift] * n)
+            return aug(image, params=params)
+
+        case(
+            "random_affine",
+            "kornia.augmentation.RandomAffine",
+            random_affine_ref,
+            {"image": IMAGE},
+            seed=seed,
+            degrees=DEGREES,
+            translate=TRANSLATE,
+            scale=SCALE,
+            align_corners=align,
+        )
+
 out = Path(__file__).with_name("kornia.json")
 out.write_text(
     json.dumps(

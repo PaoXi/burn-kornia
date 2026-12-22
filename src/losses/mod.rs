@@ -1,9 +1,9 @@
 //! Differentiable perceptual and photometric losses.
 
-pub mod ms_ssim;
-pub mod photometric;
-pub mod pixel;
-pub mod ssim;
+mod ms_ssim;
+mod photometric;
+mod pixel;
+mod ssim;
 
 pub use ms_ssim::ms_ssim;
 pub use photometric::{photometric_loss, PhotometricLossConfig};

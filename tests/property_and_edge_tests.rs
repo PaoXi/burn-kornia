@@ -416,23 +416,17 @@ fn random_affine_replay_params_bounds_and_identity_config() {
         assert!(pa.translate_x >= -0.2 && pa.translate_x <= 0.2);
         assert!(pa.translate_y >= -0.1 && pa.translate_y <= 0.1);
         assert!(pa.scale >= 0.7 && pa.scale <= 1.3);
-        // matrix matches the documented formula.
-        let theta = pa.angle_deg.to_radians();
-        let (c, s) = (theta.cos(), theta.sin());
-        let expected = [
-            [pa.scale * c, -pa.scale * s, pa.translate_x],
-            [pa.scale * s, pa.scale * c, pa.translate_y],
-        ];
-        for r in 0..2 {
-            for k in 0..3 {
-                assert!(
-                    (pa.matrix[r][k] - expected[r][k]).abs() <= 1e-5,
-                    "matrix mismatch at [{r}][{k}]: {} vs {}",
-                    pa.matrix[r][k],
-                    expected[r][k]
-                );
-            }
-        }
+        // The image center moves by the sampled fraction of the width and height.
+        let (h, w) = (shape[2] as f32, shape[3] as f32);
+        let hw = (shape[2], shape[3]);
+        let q = transform_keypoints(&[[w / 2.0, h / 2.0]], &pa, hw, hw)[0];
+        assert_close(
+            &q,
+            &[w / 2.0 + pa.translate_x * w, h / 2.0 + pa.translate_y * h],
+            1e-4,
+            0.0,
+            "center translation",
+        );
     }
 
     // Identity config (0 degrees, 0 translate, scale 1) reproduces the input.
@@ -605,6 +599,7 @@ fn keypoint_roundtrip_with_synthetic_inverse_params() {
         // applies (synthetic.inverse()) = params.matrix, with dims swapped.
         let inv_matrix = params.inverse();
         let synthetic = RandomAffineParams {
+            align_corners: false,
             angle_deg: 0.0,
             translate_x: 0.0,
             translate_y: 0.0,

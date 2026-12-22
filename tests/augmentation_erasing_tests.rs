@@ -514,3 +514,19 @@ fn p_one_with_zero_value_zeroes_region_and_keeps_outside() {
         }
     }
 }
+
+#[test]
+fn region_can_touch_every_image_edge() {
+    let img = make_input(1, 1, 4, 6);
+    let mut touched = [false; 4];
+    for seed in 0..500 {
+        let (_, r) = random_erasing(img.clone(), cfg(1.0, (0.05, 0.2), (0.5, 2.0), 0.0), seed);
+        let r = r.unwrap();
+        assert!(r.height < 4 && r.width < 6);
+        touched[0] |= r.top == 0;
+        touched[1] |= r.top + r.height == 4;
+        touched[2] |= r.left == 0;
+        touched[3] |= r.left + r.width == 6;
+    }
+    assert_eq!(touched, [true; 4], "top, bottom, left, right");
+}

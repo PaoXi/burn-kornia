@@ -9,9 +9,9 @@
 //!   (Sobel/Laplacian/gray) ops has rounding error ~eps-machine/eps.
 
 mod common;
-use burn_kornia::ops::color::rgb_to_gray;
-use burn_kornia::ops::filters::{gaussian_blur2d, laplacian, sobel};
+use burn_kornia::rgb_to_gray;
 use burn_kornia::PaddingMode;
+use burn_kornia::{gaussian_blur2d, laplacian, sobel};
 use common::*;
 
 // ---------------------------------------------------------------------------

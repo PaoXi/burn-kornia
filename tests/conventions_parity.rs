@@ -11,11 +11,11 @@
 mod common;
 use common::*;
 
-use burn_kornia::types::{FlipAxis, Interpolation, PaddingMode, WarpOptions};
 use burn_kornia::{
     charbonnier, flip, gaussian_blur2d, laplacian, psnr, remap, resize, rgb_to_gray, rot90, sobel,
     ssim, ssim_map, warp_affine,
 };
+use burn_kornia::{FlipAxis, Interpolation, PaddingMode, WarpOptions};
 
 // ---------------------------------------------------------------------------
 // Fixture parsing helpers

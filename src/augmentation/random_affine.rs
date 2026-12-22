@@ -8,11 +8,13 @@ use burn::tensor::{Tensor, TensorData};
 /// Configuration for [`random_affine`].
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct RandomAffineConfig {
-    /// Inclusive minimum/maximum rotation in degrees (default `(-15.0, 15.0)`).
+    /// Minimum/maximum rotation in degrees, positive clockwise (default `(-15.0, 15.0)`).
     pub degrees: (f32, f32),
-    /// Maximum absolute normalized translation in x and y (`>= 0`, default `(0.1, 0.1)`).
+    /// Maximum absolute translation in x and y, as a fraction of the image width and height
+    /// (`>= 0`, default `(0.1, 0.1)`).
     pub translate: (f32, f32),
-    /// Minimum/maximum uniform scale factor (`0 < min <= max`, default `(0.9, 1.1)`).
+    /// Minimum/maximum uniform scale factor; values above 1 enlarge the content
+    /// (`0 < min <= max`, default `(0.9, 1.1)`).
     pub scale: (f32, f32),
     /// Out-of-bounds padding mode passed to the warp (default [`PaddingMode::Zeros`]).
     pub padding: PaddingMode,
@@ -39,17 +41,19 @@ impl Default for RandomAffineConfig {
 /// Parameters sampled by [`random_affine`].
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct RandomAffineParams {
-    /// Sampled rotation in degrees.
+    /// Sampled rotation in degrees, positive clockwise.
     pub angle_deg: f32,
-    /// Sampled normalized x translation.
+    /// Sampled x translation as a fraction of the image width, positive to the right.
     pub translate_x: f32,
-    /// Sampled normalized y translation.
+    /// Sampled y translation as a fraction of the image height, positive downwards.
     pub translate_y: f32,
-    /// Sampled uniform scale factor.
+    /// Sampled uniform scale factor; above 1 enlarges the content.
     pub scale: f32,
     /// Affine matrix mapping normalized output coordinates to normalized input coordinates,
     /// in row-major form `[[a00, a01, a02], [a10, a11, a12]]`.
     pub matrix: [[f32; 3]; 2],
+    /// `align_corners` convention that `matrix` was built for.
+    pub align_corners: bool,
 }
 
 impl RandomAffineParams {
@@ -121,6 +125,35 @@ fn validate(image: &Tensor<4>, config: &RandomAffineConfig, func: &str) {
     );
 }
 
+/// Half the pixel distance that normalized coordinates `[-1, 1]` span along an axis.
+pub(crate) fn half_extent(size: usize, align_corners: bool) -> f32 {
+    if align_corners {
+        (size.max(2) - 1) as f32 / 2.0
+    } else {
+        size as f32 / 2.0
+    }
+}
+
+/// Output-to-input matrix, in normalized coordinates, that rotates, scales and shifts the
+/// content rigidly in pixels.
+fn sampling_matrix(
+    (h, w): (usize, usize),
+    angle_deg: f32,
+    (translate_x, translate_y): (f32, f32),
+    scale: f32,
+    align_corners: bool,
+) -> [[f32; 3]; 2] {
+    let (hw, hh) = (half_extent(w, align_corners), half_extent(h, align_corners));
+    let (s, c) = angle_deg.to_radians().sin_cos();
+    let (tx, ty) = (translate_x * w as f32 / hw, translate_y * h as f32 / hh);
+    let (a00, a01) = (c / scale, s / scale * hh / hw);
+    let (a10, a11) = (-s / scale * hw / hh, c / scale);
+    [
+        [a00, a01, -(a00 * tx + a01 * ty)],
+        [a10, a11, -(a10 * tx + a11 * ty)],
+    ]
+}
+
 /// Build a `[N, 2, 3]` tensor repeating `matrix` for every batch element on `device`.
 pub(crate) fn repeated_affine_tensor(
     matrix: [[f32; 3]; 2],
@@ -144,10 +177,11 @@ pub(crate) fn repeated_affine_tensor(
 /// - `translate_y = range(-translate.1, translate.1)`
 /// - `scale = range(scale.0, scale.1)`
 ///
-/// The matrix is
-/// `[[scale*cos, -scale*sin, translate_x], [scale*sin, scale*cos, translate_y]]`
-/// with `theta = angle_deg.to_radians()`, mapping normalized output coordinates to
-/// normalized input coordinates. The output has the same `[N, C, H, W]` shape as the input
+/// The content is scaled and rotated around the image center, then shifted, with the same
+/// meaning as in Kornia's `RandomAffine`: positive angles turn clockwise, scales above 1
+/// enlarge, and positive translations move right and down. This happens in pixel space, so
+/// non-square images are not sheared. [`RandomAffineParams::matrix`] holds the matching
+/// warp matrix. Every image in the batch gets the same transform. The output has the same `[N, C, H, W]` shape as the input
 /// and is differentiable with respect to the image; the sampled parameters are host
 /// constants.
 ///
@@ -169,12 +203,13 @@ pub fn random_affine(
     let translate_y = rng.range(-config.translate.1, config.translate.1);
     let scale = rng.range(config.scale.0, config.scale.1);
 
-    let theta = angle_deg.to_radians();
-    let (c, s) = (theta.cos(), theta.sin());
-    let matrix = [
-        [scale * c, -scale * s, translate_x],
-        [scale * s, scale * c, translate_y],
-    ];
+    let matrix = sampling_matrix(
+        (h, w),
+        angle_deg,
+        (translate_x, translate_y),
+        scale,
+        config.align_corners,
+    );
 
     let device = image.device();
     let affine = repeated_affine_tensor(matrix, n, &device);
@@ -193,6 +228,7 @@ pub fn random_affine(
             translate_y,
             scale,
             matrix,
+            align_corners: config.align_corners,
         },
     )
 }

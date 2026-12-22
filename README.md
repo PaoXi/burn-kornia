@@ -8,17 +8,17 @@
 undoes the tilt, using gradients that flow from an image loss back through the warp. It is one
 file: [`examples/straighten.rs`](https://github.com/PaoXi/burn-kornia/blob/main/examples/straighten.rs).*
 
-Every operation works on Burn tensors and has gradients, so you can put a warp or an SSIM loss
-inside a model and train through it, like [Kornia](https://github.com/kornia/kornia) does for
-PyTorch.
+The image operations and losses work on Burn tensors and have gradients, so you can put a warp or
+an SSIM loss inside a model and train through it, like
+[Kornia](https://github.com/kornia/kornia) does for PyTorch.
 
 - **Learnable geometry**: affine, perspective and dense-flow warps with gradients to the image
   *and* to the transform.
 - **Image losses**: SSIM, MS-SSIM, Charbonnier and a combined photometric loss.
-- **Seeded augmentations**: affine, color jitter, erasing and RandAugment, with matching
-  transforms for boxes, keypoints and masks.
-- **Checked against the originals**: outputs and gradients are tested against real PyTorch and
-  Kornia results.
+- **Seeded augmentations**: affine, color jitter, erasing and a simple RandAugment-style mix of
+  the three, with matching transforms for boxes, keypoints and masks.
+- **Checked against the originals**: outputs and gradients of the warps, most filters, PSNR, the
+  SSIM map and the affine augmentation are tested against real PyTorch and Kornia results.
 
 > Early release (0.1). The API may still change.
 
@@ -48,7 +48,7 @@ let affine_grad = affine.grad(&grads).unwrap();
 More in [`examples/`](https://github.com/PaoXi/burn-kornia/tree/main/examples):
 
 ```bash
-cargo run --release --example straighten  # the animation above, written to straighten.gif
+cargo run --release --example straighten  # the animation above; takes a few minutes on CPU
 cargo run --example stn_ssim              # warp + SSIM, gradients into the affine matrix
 cargo run --example flow_warp             # dense flow warp
 cargo run --example ssim_training         # optimize an image with SSIM
@@ -58,15 +58,15 @@ cargo run --example augmentation_replay   # seeded augmentation with label trans
 ## Install
 
 ```bash
-cargo add burn-kornia
+cargo add burn@0.22 burn-kornia
 ```
 
-Requires Burn 0.22. The default features are `flex` (pure-Rust CPU) and `autodiff`; `wgpu`,
-`cuda` and `cpu` (CubeCL) enable the other Burn backends.
+Requires Burn 0.22.1 or a later 0.22 release, and Rust 1.95. The default features are `flex` (pure-Rust CPU) and `autodiff`; `wgpu`,
+`cuda` and `cpu` (CubeCL) enable three more Burn backends.
 
 ## Operations
 
-Images are `[N, C, H, W]` float tensors.
+Images are `[N, C, H, W]` tensors of `f32`. The SSIM losses expect values in `[0, 1]`.
 
 | Geometry and filters | |
 |---|---|
@@ -90,11 +90,11 @@ Images are `[N, C, H, W]` float tensors.
 
 | Augmentations | |
 |---|---|
-| `random_affine(image, config, seed)` | rotation, translation, scale |
+| `random_affine(image, config, seed)` | rotation, translation, scale, as in Kornia |
 | `color_jitter(image, config, seed)` | brightness, contrast, saturation, hue |
 | `random_erasing(image, config, seed)` | random rectangle fill |
-| `rand_augment(image, config, seed)` | random sequence of the above |
-| `transform_bboxes`, `transform_keypoints`, `transform_mask` | apply the sampled affine to labels |
+| `rand_augment(image, config, seed)` | random sequence of the above, without a global magnitude |
+| `transform_bboxes`, `transform_keypoints`, `transform_mask` | apply the sampled affine to labels; not differentiable |
 
 ## Conventions
 
@@ -108,27 +108,37 @@ Images are `[N, C, H, W]` float tensors.
 ## How it compares with Kornia
 
 `tests/kornia_parity.rs` checks outputs and gradients against PyTorch 2.16 and Kornia 0.9.2 for
-the warps, `remap`, `resize`, `gaussian_blur2d`, `sobel`, `rgb_to_gray`, `flip`, `rot90`, `psnr`
-and `ssim_map`.
+the warps, `remap`, `resize`, `gaussian_blur2d`, `sobel`, `rgb_to_gray`, `flip`, `rot90`, `psnr`,
+`ssim_map` and `random_affine`.
 
-Known differences:
+Known differences, including functions that share a name but not a convention:
 
 | | burn-kornia | Kornia |
 |---|---|---|
 | `ssim` loss | `1 - SSIM` | `(1 - SSIM) / 2` |
-| `laplacian` | 4-neighbour kernel | 8-neighbour kernel |
+| MS-SSIM | `1 - MS-SSIM` over a 5-level pyramid | `MS_SSIMLoss` adds an L1 term and works at full resolution |
+| `sobel` | returns `(gx, gy)`, not normalized | returns the gradient magnitude, normalized |
+| `laplacian` | 4-neighbour kernel, not normalized | 8-neighbour kernel, normalized |
+| `remap` | one normalized `[N,H,W,2]` grid | separate x and y maps, in pixels |
+| `align_corners` in warps | `false` by default | `true` by default |
+| augmentation parameters | one draw per batch ([#7](https://github.com/PaoXi/burn-kornia/issues/7)) | one draw per image |
+| `color_jitter` | fixed order, no clamping | random order, clamped to `[0, 1]` |
 | `charbonnier` | `sqrt(d^2 + eps^2)` | `sqrt(d^2 + 1) - 1` |
 | hue jitter | rotation in YIQ | shift in HSV |
 
-`ms_ssim`, `laplacian`, `charbonnier` and the augmentations are tested against independent
-reference code and finite differences instead.
+`ms_ssim`, `laplacian`, `charbonnier`, `photometric_loss` and the other augmentations are tested
+against independent reference code and finite differences instead.
 
 ## How it fits with other crates
 
-- **`burn-vision`** has morphology, connected components, NMS, color conversion and a fixed-matrix
-  `Transform2D`. Use this crate when the transform itself has to be learned.
+- **Burn itself** has `affine_grid_2d` and `grid_sample_2d`, which are enough for a learnable
+  corner-aligned affine warp. This crate builds on `grid_sample_2d` and adds perspective warps,
+  both `align_corners` conventions, SSIM losses, and augmentations that also move the labels.
+- **`burn-vision`** has morphology, connected components, NMS, color conversion, box and median
+  blur, `filter2d`, a VGG style loss, and a `Transform2D` whose matrix is a constant.
 - **`burn-train`** has SSIM, MS-SSIM and PSNR as evaluation *metrics*. The ones here are
-  tensor functions you can call `backward()` on.
+  tensor functions you can call `backward()` on. For a deep-feature distance, use its LPIPS and
+  DISTS modules.
 - **`kornia-rs`** is fast image processing on image buffers, without gradients.
 
 ## Backends
@@ -142,6 +152,7 @@ BURN_KORNIA_BACKEND=cuda cargo test --features cuda
 ```
 
 - `Interpolation::Nearest` only works without autodiff on Flex, a limitation of Burn 0.22.
+  This includes `transform_mask`, so call it on a plain Flex device.
 - `cuda` and `cpu` pin `llvm-sys` to 231.0.5 to avoid a build failure in Burn 0.22.1's
   dependencies.
 - On Jetson Orin, build with `RUSTFLAGS="-C target-feature=+fp16"`. CUDA does not build on
@@ -149,7 +160,8 @@ BURN_KORNIA_BACKEND=cuda cargo test --features cuda
 
 ## Benchmarks
 
-Forward plus backward on a batch of 8 RGB 256x256 images, median of 30 runs, in milliseconds.
+Forward plus backward, with gradients to the image, on a batch of 8 RGB 256x256 images. Median of
+30 runs, in milliseconds.
 CPU: Intel i7-6850K. GPU: RTX 2080 Ti.
 
 | Operation | CPU (Flex) | WGPU | CUDA |

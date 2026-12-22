@@ -98,19 +98,6 @@ fn sampled_params_within_configured_ranges() {
             "seed {seed}: scale {} out of range",
             p.scale
         );
-        // Matrix formula check.
-        let theta = p.angle_deg.to_radians();
-        let (c, s) = (theta.cos(), theta.sin());
-        let expected = [
-            [p.scale * c, -p.scale * s, p.translate_x],
-            [p.scale * s, p.scale * c, p.translate_y],
-        ];
-        for r in 0..2 {
-            for col in 0..3 {
-                let err = (p.matrix[r][col] - expected[r][col]).abs();
-                assert!(err <= 1e-6, "seed {seed}: matrix[{r}][{col}] err {err}");
-            }
-        }
     }
 }
 
@@ -164,22 +151,22 @@ fn known_90_degree_rotation_align_corners_true() {
     assert!(c.abs() < 1e-6, "cos(90) = {c}");
     assert!((s - 1.0).abs() < 1e-6, "sin(90) = {s}");
     let expect_m = [
-        [p.scale * c, -p.scale * s, 0.0],
-        [p.scale * s, p.scale * c, 0.0],
+        [c / p.scale, s / p.scale, 0.0],
+        [-s / p.scale, c / p.scale, 0.0],
     ];
     for r in 0..2 {
         for col in 0..3 {
             assert!((p.matrix[r][col] - expect_m[r][col]).abs() < 1e-6);
         }
     }
-    // mapping: x_in = -y_out, y_in = x_out (align_corners=true on 3x3 -> -1,0,1).
+    // mapping: clockwise, so x_in = y_out, y_in = -x_out (align_corners=true on 3x3 -> -1,0,1).
     let mut expected = vec![0.0f32; 9];
     for oy in 0..3usize {
         for ox in 0..3usize {
             let x_out = ox as f32 - 1.0;
             let y_out = oy as f32 - 1.0;
-            let x_in = -y_out;
-            let y_in = x_out;
+            let x_in = y_out;
+            let y_in = -x_out;
             let ix = (x_in + 1.0) as usize;
             let iy = (y_in + 1.0) as usize;
             expected[oy * 3 + ox] = data[iy * 3 + ix];
@@ -269,6 +256,7 @@ fn inverse_composition_and_hand_checked_inverse() {
 
     // Hand-checked: matrix = [[0,-1,0.2],[1,0,-0.1]], det = 1.
     let known = RandomAffineParams {
+        align_corners: false,
         angle_deg: 90.0,
         translate_x: 0.2,
         translate_y: -0.1,
@@ -293,6 +281,7 @@ fn inverse_composition_and_hand_checked_inverse() {
 #[test]
 fn labels_identity_preserves_bboxes_and_keypoints() {
     let params = RandomAffineParams {
+        align_corners: false,
         angle_deg: 0.0,
         translate_x: 0.0,
         translate_y: 0.0,
@@ -333,6 +322,7 @@ fn labels_identity_preserves_bboxes_and_keypoints() {
 fn labels_translation_and_scale_hand_computed() {
     // Matrix maps output->input with tx = -0.2, so inverse maps input->output with +0.2.
     let inv_tx = RandomAffineParams {
+        align_corners: false,
         angle_deg: 0.0,
         translate_x: -0.2,
         translate_y: 0.0,
@@ -349,6 +339,7 @@ fn labels_translation_and_scale_hand_computed() {
 
     // Opposite sign: matrix tx = +0.2 shifts input->output x by -2.0 px.
     let fwd_tx = RandomAffineParams {
+        align_corners: false,
         angle_deg: 0.0,
         translate_x: 0.2,
         translate_y: 0.0,
@@ -361,6 +352,7 @@ fn labels_translation_and_scale_hand_computed() {
     // Uniform scale 2 in matrix (output->input): inverse scales input->output by 0.5
     // around the image center (normalized 0 => pixel center W/2, H/2).
     let scale2 = RandomAffineParams {
+        align_corners: false,
         angle_deg: 0.0,
         translate_x: 0.0,
         translate_y: 0.0,
@@ -437,6 +429,7 @@ fn labels_translation_and_scale_hand_computed() {
 
     // Rotation-ish 90-degree inverse: check transformed corners match direct formula.
     let rot = RandomAffineParams {
+        align_corners: false,
         angle_deg: 90.0,
         translate_x: 0.0,
         translate_y: 0.0,
@@ -481,6 +474,7 @@ fn transform_mask_identity_and_resize() {
     ];
     let mask = tensor4(&mask_data, [1, 1, 4, 4]);
     let identity = RandomAffineParams {
+        align_corners: false,
         angle_deg: 0.0,
         translate_x: 0.0,
         translate_y: 0.0,
@@ -518,6 +512,7 @@ fn transform_mask_identity_and_resize() {
     // (normalized out->in) equals exactly one pixel at W=4 under half-pixel
     // grid sampling, so output(x,y) = input(x+1,y) with zero padding at the edge.
     let shifted_params = RandomAffineParams {
+        align_corners: false,
         angle_deg: 0.0,
         translate_x: 0.5,
         translate_y: 0.0,
@@ -584,6 +579,7 @@ fn panic_zero_image_dims() {
 #[should_panic(expected = "singular affine matrix")]
 fn panic_singular_inverse() {
     let p = RandomAffineParams {
+        align_corners: false,
         angle_deg: 0.0,
         translate_x: 0.0,
         translate_y: 0.0,
@@ -597,6 +593,7 @@ fn panic_singular_inverse() {
 #[should_panic(expected = "bbox requires x_min <= x_max")]
 fn panic_invalid_bbox() {
     let p = RandomAffineParams {
+        align_corners: false,
         angle_deg: 0.0,
         translate_x: 0.0,
         translate_y: 0.0,
@@ -616,6 +613,7 @@ fn panic_invalid_bbox() {
 #[should_panic(expected = "transform_keypoints")]
 fn panic_zero_hw_keypoints() {
     let p = RandomAffineParams {
+        align_corners: false,
         angle_deg: 0.0,
         translate_x: 0.0,
         translate_y: 0.0,
@@ -630,6 +628,7 @@ fn panic_zero_hw_keypoints() {
 fn panic_zero_out_hw_mask() {
     let mask = tensor4(&[0.0f32; 16], [1, 1, 4, 4]);
     let p = RandomAffineParams {
+        align_corners: false,
         angle_deg: 0.0,
         translate_x: 0.0,
         translate_y: 0.0,
@@ -637,4 +636,65 @@ fn panic_zero_out_hw_mask() {
         matrix: [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0]],
     };
     let _ = transform_mask(mask, &p, (0, 4), PaddingMode::Zeros);
+}
+
+#[test]
+fn rotation_keeps_lengths_and_angles_on_non_square_images() {
+    let hw = (100, 200);
+    let img = Tensor::<4>::zeros([1, 1, hw.0, hw.1], &base_device());
+    for align_corners in [false, true] {
+        let cfg = RandomAffineConfig {
+            degrees: (90.0, 90.0),
+            translate: (0.0, 0.0),
+            scale: (1.0, 1.0),
+            align_corners,
+            ..Default::default()
+        };
+        let (_, p) = random_affine(img.clone(), cfg, 0);
+        // A 40x20 box around the center becomes 20x40.
+        let b = BBox {
+            x_min: 80.0,
+            y_min: 40.0,
+            x_max: 120.0,
+            y_max: 60.0,
+        };
+        let r = transform_bboxes(&[b], &p, hw, hw)[0];
+        assert_close(
+            &[r.x_min, r.y_min, r.x_max, r.y_max],
+            &[90.0, 30.0, 110.0, 70.0],
+            1e-3,
+            0.0,
+            "rotated box",
+        );
+    }
+}
+
+#[test]
+fn keypoints_follow_the_image_for_both_align_corners() {
+    let (h, w) = (24, 40);
+    let mut data = vec![0.0; h * w];
+    // A 2x2 blob whose center is the corner shared by its pixels.
+    let (x, y) = (24usize, 10usize);
+    for (row, col) in [(y - 1, x - 1), (y - 1, x), (y, x - 1), (y, x)] {
+        data[row * w + col] = 1.0;
+    }
+    let img = tensor4(&data, [1, 1, h, w]);
+    for align_corners in [false, true] {
+        for seed in 0..6 {
+            let cfg = RandomAffineConfig {
+                degrees: (-30.0, 30.0),
+                align_corners,
+                ..Default::default()
+            };
+            let (out, p) = random_affine(img.clone(), cfg, seed);
+            let q = transform_keypoints(&[[x as f32, y as f32]], &p, (h, w), (h, w))[0];
+            let (mut sum, mut cx, mut cy) = (0.0, 0.0, 0.0);
+            for (i, v) in to_vec(&out).into_iter().enumerate() {
+                sum += v;
+                cx += v * ((i % w) as f32 + 0.5);
+                cy += v * ((i / w) as f32 + 0.5);
+            }
+            assert_close(&[cx / sum, cy / sum], &q, 0.1, 0.0, "blob center");
+        }
+    }
 }

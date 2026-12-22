@@ -1,11 +1,11 @@
 //! Differentiable vision operations on `[N, C, H, W]` tensors.
 
-pub mod color;
-pub mod filters;
-pub mod geometric;
+mod color;
+mod filters;
+mod geometric;
 pub(crate) mod grid;
-pub mod resize;
-pub mod warp;
+mod resize;
+mod warp;
 
 pub use color::rgb_to_gray;
 pub use filters::{gaussian_blur2d, laplacian, sobel};

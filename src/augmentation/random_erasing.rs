@@ -88,8 +88,8 @@ fn validate(image: &Tensor<4>, config: &RandomErasingConfig) {
 /// 3. `target_area = frac * H * W`;
 ///    `h = round(sqrt(target_area / ratio))`, `w = round(sqrt(target_area * ratio))`,
 ///    each clamped to `[1, H]` / `[1, W]`.
-/// 4. `top = floor((H - h) as f32 * next_f32())`, clamped to `[0, H - h]`;
-///    `left = floor((W - w) as f32 * next_f32())`, clamped to `[0, W - w]`.
+/// 4. `top = floor((H - h + 1) * next_f32())`, clamped to `[0, H - h]`;
+///    `left = floor((W - w + 1) * next_f32())`, clamped to `[0, W - w]`.
 ///
 /// The erased rectangle is `[top, top + height) x [left, left + width)` across
 /// all `N` batches and `C` channels. The fill is computed with tensor ops as
@@ -133,8 +133,8 @@ pub fn random_erasing(
 
     let max_top = h_img - h;
     let max_left = w_img - w;
-    let top = (((max_top as f32) * rng.next_f32()).floor() as usize).min(max_top);
-    let left = (((max_left as f32) * rng.next_f32()).floor() as usize).min(max_left);
+    let top = ((((max_top + 1) as f32) * rng.next_f32()).floor() as usize).min(max_top);
+    let left = ((((max_left + 1) as f32) * rng.next_f32()).floor() as usize).min(max_left);
 
     let region = EraseRegion {
         top,

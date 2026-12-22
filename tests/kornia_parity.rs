@@ -7,8 +7,9 @@ mod common;
 
 use burn::tensor::Tensor;
 use burn_kornia::{
-    crop, flip, gaussian_blur2d, psnr, remap, resize, rgb_to_gray, rot90, sobel, ssim_map,
-    warp_affine, warp_perspective, FlipAxis, PaddingMode, WarpOptions,
+    crop, flip, gaussian_blur2d, psnr, random_affine, remap, resize, rgb_to_gray, rot90, sobel,
+    ssim_map, warp_affine, warp_perspective, FlipAxis, PaddingMode, RandomAffineConfig,
+    WarpOptions,
 };
 use common::{assert_close, autodiff_device, tensor3_on, tensor4_on, to_vec};
 use serde_json::Value;
@@ -173,6 +174,24 @@ fn resize_matches_kornia() {
     check_image("resize", |image, p| {
         let options = WarpOptions::new().with_align_corners(p["align_corners"].as_bool().unwrap());
         resize(image, usize_pair(&p["out_hw"]), options)
+    });
+}
+
+#[test]
+fn random_affine_matches_kornia() {
+    let range = |v: &Value| {
+        let at = |i: usize| v[i].as_f64().unwrap() as f32;
+        (at(0), at(1))
+    };
+    check_image("random_affine", |image, p| {
+        let config = RandomAffineConfig {
+            degrees: range(&p["degrees"]),
+            translate: range(&p["translate"]),
+            scale: range(&p["scale"]),
+            align_corners: p["align_corners"].as_bool().unwrap(),
+            ..Default::default()
+        };
+        random_affine(image, config, p["seed"].as_u64().unwrap()).0
     });
 }
 

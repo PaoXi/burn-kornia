@@ -1,14 +1,13 @@
-//! Label-aware helpers synchronized with [`crate::augmentation::random_affine::random_affine`].
+//! Label-aware helpers synchronized with [`crate::random_affine`].
 
-use crate::augmentation::random_affine::{repeated_affine_tensor, RandomAffineParams};
+use crate::augmentation::random_affine::{half_extent, repeated_affine_tensor, RandomAffineParams};
 use crate::ops::warp_affine;
 use crate::types::{Interpolation, PaddingMode, WarpOptions};
 use burn::tensor::Tensor;
 
 /// Axis-aligned bounding box in continuous pixel coordinates (`[0,W] x [0,H]`).
 ///
-/// Pixel `(i, j)` has its center at `(i + 0.5, j + 0.5)` under the default half-pixel
-/// (`align_corners = false`) warp convention.
+/// The pixel in column `i` and row `j` has its center at `(i + 0.5, j + 0.5)`.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct BBox {
     /// Left edge in pixels.
@@ -32,31 +31,30 @@ fn validate_hw(hw: (usize, usize), func: &str, name: &str) {
 
 /// Map one input pixel point `(px, py)` to output pixel coordinates.
 ///
-/// Input pixel coordinates are converted to normalized coordinates
-/// `nx_in = 2*px/W_in - 1`, `ny_in = 2*py/H_in - 1`, transformed by `params.inverse()`,
-/// and converted back to output pixels `ox = (nx_out + 1)*W_out/2`,
-/// `oy = (ny_out + 1)*H_out/2`.
+/// The point is normalized around the image center using the `align_corners` convention of
+/// `params`, transformed by `inv` (that is, `params.inverse()`), and converted back.
 fn map_point(
     p: [f32; 2],
     inv: &[[f32; 3]; 2],
+    align_corners: bool,
     in_hw: (usize, usize),
     out_hw: (usize, usize),
 ) -> [f32; 2] {
-    let (in_h, in_w) = (in_hw.0 as f32, in_hw.1 as f32);
-    let (out_h, out_w) = (out_hw.0 as f32, out_hw.1 as f32);
-    let nx_in = 2.0 * p[0] / in_w - 1.0;
-    let ny_in = 2.0 * p[1] / in_h - 1.0;
+    let normalize =
+        |v: f32, size: usize| (v - size as f32 / 2.0) / half_extent(size, align_corners);
+    let to_pixels = |v: f32, size: usize| v * half_extent(size, align_corners) + size as f32 / 2.0;
+    let nx_in = normalize(p[0], in_hw.1);
+    let ny_in = normalize(p[1], in_hw.0);
     let nx_out = inv[0][0] * nx_in + inv[0][1] * ny_in + inv[0][2];
     let ny_out = inv[1][0] * nx_in + inv[1][1] * ny_in + inv[1][2];
-    [(nx_out + 1.0) * out_w / 2.0, (ny_out + 1.0) * out_h / 2.0]
+    [to_pixels(nx_out, out_hw.1), to_pixels(ny_out, out_hw.0)]
 }
 
 /// Transform bounding boxes from input-image pixel coordinates to output-image pixel
 /// coordinates using the inverse of the affine augmentation, then clamp to output bounds.
 ///
 /// Each box is transformed by mapping its four corners through
-/// [`RandomAffineParams::inverse`] (using the half-pixel coordinate convention, pixel
-/// centers at `i + 0.5`), taking the axis-aligned min/max, and clamping to
+/// [`RandomAffineParams::inverse`] (pixel centers are at `i + 0.5`), taking the axis-aligned min/max, and clamping to
 /// `[0, out_w] x [0, out_h]`. A box that falls entirely outside can collapse to zero area.
 /// Output order and length match the input.
 ///
@@ -100,7 +98,7 @@ pub fn transform_bboxes(
             let mut x_hi = f32::NEG_INFINITY;
             let mut y_hi = f32::NEG_INFINITY;
             for corner in corners {
-                let q = map_point(corner, &inv, in_hw, out_hw);
+                let q = map_point(corner, &inv, params.align_corners, in_hw, out_hw);
                 x_lo = x_lo.min(q[0]);
                 y_lo = y_lo.min(q[1]);
                 x_hi = x_hi.max(q[0]);
@@ -119,8 +117,7 @@ pub fn transform_bboxes(
 /// Transform keypoints (pixel coordinates, `[[x, y], ...]`) from input to output image
 /// coordinates using the inverse affine augmentation (not clamped).
 ///
-/// Points are mapped with the half-pixel coordinate convention: continuous pixel
-/// coordinates are normalized (`2*p/size - 1`), transformed by
+/// Pixel centers are at `i + 0.5`. Points are normalized, transformed by
 /// [`RandomAffineParams::inverse`], and mapped back to output pixels. Output points may
 /// fall outside the output image. Order and length match the input.
 ///
@@ -142,15 +139,15 @@ pub fn transform_keypoints(
                 p[0].is_finite() && p[1].is_finite(),
                 "transform_keypoints: point coordinates must be finite, got {p:?}"
             );
-            map_point(*p, &inv, in_hw, out_hw)
+            map_point(*p, &inv, params.align_corners, in_hw, out_hw)
         })
         .collect()
 }
 
 /// Warp a label mask with nearest-neighbor interpolation using the same affine transform
-/// as [`crate::augmentation::random_affine::random_affine`].
+/// as [`crate::random_affine`].
 ///
-/// Uses `align_corners = false` and the supplied padding mode. The affine matrix
+/// Uses `params.align_corners` and the supplied padding mode. The affine matrix
 /// `params.matrix` is repeated for every batch element and applied through
 /// [`crate::ops::warp_affine`], so the output has shape `[N, C, out_h, out_w]`.
 /// Burn autodiff only supports bilinear grid sampling, so call this on a plain
@@ -175,7 +172,7 @@ pub fn transform_mask(
     let options = WarpOptions {
         interpolation: Interpolation::Nearest,
         padding,
-        align_corners: false,
+        align_corners: params.align_corners,
     };
     warp_affine(mask, affine, out_hw, options)
 }

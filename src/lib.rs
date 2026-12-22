@@ -4,11 +4,11 @@
 pub mod augmentation;
 pub mod losses;
 pub mod ops;
-pub mod types;
+mod types;
 
 pub use augmentation::{
     color_jitter, rand_augment, random_affine, random_erasing, transform_bboxes,
-    transform_keypoints, transform_mask, AppliedAugment, AugmentOp, BBox, ColorJitterConfig,
+    transform_keypoints, transform_mask, AppliedAugment, BBox, ColorJitterConfig,
     ColorJitterParams, EraseRegion, RandAugmentConfig, RandAugmentResult, RandomAffineConfig,
     RandomAffineParams, RandomErasingConfig,
 };

@@ -4,8 +4,8 @@ mod common;
 
 use burn::tensor::Tensor;
 use burn_kornia::{
-    color_jitter, rand_augment, random_affine, random_erasing, AppliedAugment, AugmentOp,
-    ColorJitterConfig, RandAugmentConfig, RandomAffineConfig, RandomErasingConfig,
+    color_jitter, rand_augment, random_affine, random_erasing, AppliedAugment, ColorJitterConfig,
+    RandAugmentConfig, RandomAffineConfig, RandomErasingConfig,
 };
 use common::*;
 
@@ -92,18 +92,6 @@ fn ops_len_and_shape_preserved_for_various_counts() {
             assert_eq!(res.image.dims(), shape, "shape must be preserved");
             let out = to_vec(&res.image);
             assert!(out.iter().all(|v| v.is_finite()), "outputs must be finite");
-            for op in &res.ops {
-                let variant = match op {
-                    AppliedAugment::RandomAffine(_) => AugmentOp::RandomAffine,
-                    AppliedAugment::ColorJitter(_) => AugmentOp::ColorJitter,
-                    AppliedAugment::RandomErasing(_) => AugmentOp::RandomErasing,
-                };
-                // Every record is one of the three allowed variants.
-                assert!(matches!(
-                    variant,
-                    AugmentOp::RandomAffine | AugmentOp::ColorJitter | AugmentOp::RandomErasing
-                ));
-            }
         }
     }
 }

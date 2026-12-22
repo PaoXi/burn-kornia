@@ -106,7 +106,7 @@ pub fn warp_affine(
 /// some output locations (e.g. a bottom row `[0, 0, 0]` makes `den == 0`
 /// everywhere). Such non-finite coordinates are replaced by the large
 /// out-of-range fallback value `1_000_000.0` before `grid_sample_2d`, so
-/// `NaN`/`inf` never leak into the output. With zeros padding the affected
+/// `NaN`/`inf` never leak into the output or the gradients. With zeros padding the affected
 /// outputs are `0`; the output shape is preserved and stays finite. Normal
 /// (finite-denominator) transforms are unaffected, as are their gradients.
 ///
@@ -152,6 +152,9 @@ pub fn warp_perspective(
     let m22 = affine_col(&matrix, 2, 2, n);
 
     let den = m20 * x.clone() + m21 * y.clone() + m22;
+    // Divide by 1 instead of 0: hiding the result afterwards would still leave NaN gradients.
+    let degenerate = den.clone().abs().lower_elem(1e-8);
+    let den = den.mask_fill(degenerate.clone(), 1.0);
     let x_in = (m00 * x.clone() + m01 * y.clone() + m02) / den.clone();
     let y_in = (m10 * x + m11 * y + m12) / den;
 
@@ -162,7 +165,8 @@ pub fn warp_perspective(
         .clone()
         .is_finite()
         .bool_and(y_in.clone().is_finite())
-        .bool_not();
+        .bool_not()
+        .bool_or(degenerate);
     let x_in = x_in.mask_fill(nonfinite.clone(), FALLBACK_COORD);
     let y_in = y_in.mask_fill(nonfinite, FALLBACK_COORD);
 

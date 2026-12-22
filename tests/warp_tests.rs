@@ -4,8 +4,8 @@ mod common;
 use common::*;
 
 use burn::tensor::Tensor;
-use burn_kornia::types::{Interpolation, PaddingMode, WarpOptions};
 use burn_kornia::{remap, warp_affine, warp_perspective};
+use burn_kornia::{Interpolation, PaddingMode, WarpOptions};
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -707,4 +707,22 @@ fn perspective_degenerate_backward_runs_and_output_finite() {
     }
     // Matrix grad flows through the singular divide; only require it exists.
     let _ = mat.grad(&grads);
+}
+
+#[test]
+fn perspective_gradients_stay_finite_when_the_denominator_is_zero() {
+    let device = autodiff_device();
+    let image = Tensor::<4>::ones([1, 1, 5, 5], &device).require_grad();
+    // The denominator is x + 1, which is 0 in the first column.
+    let m = [1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 1.0, 0.0, 1.0];
+    let matrix = tensor3_on(&m, [1, 3, 3], &device).require_grad();
+    let out = warp_perspective(image.clone(), matrix.clone(), (5, 5), options(true));
+    assert!(to_vec(&out).iter().all(|v| v.is_finite()));
+    let grads = out.sum().backward();
+    for g in [
+        to_vec(&image.grad(&grads).unwrap()),
+        to_vec(&matrix.grad(&grads).unwrap()),
+    ] {
+        assert!(g.iter().all(|v| v.is_finite()), "{g:?}");
+    }
 }
