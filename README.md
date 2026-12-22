@@ -79,6 +79,7 @@ Images are `[N, C, H, W]` tensors of `f32`. The SSIM losses expect values in `[0
 | `crop`, `flip`, `rot90` | |
 | `gaussian_blur2d(image, kernel_size, sigma, padding)` | odd kernel sizes |
 | `sobel(image)`, `laplacian(image)` | 3x3, edge padding |
+| `canny(image, options)` | gradient magnitude, differentiable, and edge map |
 | `rgb_to_gray(image)` | BT.601 weights |
 
 | Losses and metrics | |
@@ -118,7 +119,7 @@ sequence of operations to the whole batch, with separate parameters for each ima
 ## How it compares with Kornia
 
 `tests/kornia_parity.rs` checks outputs and gradients against PyTorch 2.16 and Kornia 0.9.2 for
-the warps, `remap`, `resize`, `gaussian_blur2d`, `sobel`, `rgb_to_gray`, `flip`, `rot90`, `psnr`,
+the warps, `remap`, `resize`, `gaussian_blur2d`, `sobel`, `canny`, `rgb_to_gray`, `flip`, `rot90`, `psnr`,
 `ssim_map`, `get_perspective_transform`, `elastic_transform2d`, `random_affine` and `random_perspective`.
 
 Known differences, including functions that share a name but not a convention:

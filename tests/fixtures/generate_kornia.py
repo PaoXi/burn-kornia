@@ -279,6 +279,22 @@ for kernel, sigma, alpha in (((63, 63), (32.0, 32.0), (1.0, 1.0)), ((5, 3), (1.5
             align_corners=align,
         )
 
+SMOOTH = F.interpolate(torch.rand(2, 3, 7, 6), (26, 31), mode="bicubic", align_corners=False)
+for image, name in ((SMOOTH, "rgb"), (SMOOTH[:, :1], "gray")):
+    for hysteresis in (False, True):
+        case(
+            "canny",
+            "kornia.filters.canny (magnitude and edges)",
+            lambda image, h=hysteresis: torch.cat(
+                kornia.filters.canny(image, 0.3, 0.9, hysteresis=h), 1
+            ),
+            {"image": image},
+            image=name,
+            low=0.3,
+            high=0.9,
+            hysteresis=hysteresis,
+        )
+
 out = Path(__file__).with_name("kornia.json")
 out.write_text(
     json.dumps(

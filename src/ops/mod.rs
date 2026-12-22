@@ -1,5 +1,6 @@
 //! Differentiable vision operations on `[N, C, H, W]` tensors.
 
+mod canny;
 mod color;
 mod elastic;
 pub(crate) mod filters;
@@ -9,6 +10,7 @@ mod homography;
 mod resize;
 mod warp;
 
+pub use canny::{canny, CannyOptions};
 pub use color::rgb_to_gray;
 pub use elastic::{elastic_transform2d, ElasticOptions};
 pub use filters::{gaussian_blur2d, laplacian, sobel};

@@ -7,10 +7,10 @@ mod common;
 
 use burn::tensor::Tensor;
 use burn_kornia::{
-    crop, elastic_transform2d, flip, gaussian_blur2d, get_perspective_transform, psnr,
+    canny, crop, elastic_transform2d, flip, gaussian_blur2d, get_perspective_transform, psnr,
     random_affine, random_perspective, remap, resize, rgb_to_gray, rot90, sobel, ssim_map,
-    warp_affine, warp_perspective, ElasticOptions, FlipAxis, PaddingMode, RandomAffineConfig,
-    RandomPerspectiveConfig, WarpOptions,
+    warp_affine, warp_perspective, CannyOptions, ElasticOptions, FlipAxis, PaddingMode,
+    RandomAffineConfig, RandomPerspectiveConfig, WarpOptions,
 };
 use common::{assert_close, autodiff_device, tensor3_on, tensor4_on, to_vec};
 use serde_json::Value;
@@ -242,6 +242,20 @@ fn elastic_transform2d_matches_kornia() {
         };
         let out = elastic_transform2d(image.clone(), noise.clone(), config);
         (out, vec![("image", image), ("noise", noise)])
+    });
+}
+
+#[test]
+fn canny_matches_kornia() {
+    check_image("canny", |image, p| {
+        let options = CannyOptions {
+            low_threshold: p["low"].as_f64().unwrap() as f32,
+            high_threshold: p["high"].as_f64().unwrap() as f32,
+            hysteresis: p["hysteresis"].as_bool().unwrap(),
+            ..Default::default()
+        };
+        let (magnitude, edges) = canny(image, options);
+        Tensor::cat(vec![magnitude, edges], 1)
     });
 }
 
