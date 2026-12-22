@@ -5,6 +5,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Added
+
+- `get_perspective_transform`: homography from four point pairs, with gradients to the points.
+
 ### Changed
 
 - **Breaking:** `random_affine`, `color_jitter`, `random_erasing` and `rand_augment` draw separate

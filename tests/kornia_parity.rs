@@ -7,9 +7,9 @@ mod common;
 
 use burn::tensor::Tensor;
 use burn_kornia::{
-    crop, flip, gaussian_blur2d, psnr, random_affine, remap, resize, rgb_to_gray, rot90, sobel,
-    ssim_map, warp_affine, warp_perspective, FlipAxis, PaddingMode, RandomAffineConfig,
-    WarpOptions,
+    crop, flip, gaussian_blur2d, get_perspective_transform, psnr, random_affine, remap, resize,
+    rgb_to_gray, rot90, sobel, ssim_map, warp_affine, warp_perspective, FlipAxis, PaddingMode,
+    RandomAffineConfig, WarpOptions,
 };
 use common::{assert_close, autodiff_device, tensor3_on, tensor4_on, to_vec};
 use serde_json::Value;
@@ -158,6 +158,32 @@ fn warp_perspective_matches_kornia() {
         );
         (out, vec![("image", image)], Some(m))
     });
+}
+
+#[test]
+fn get_perspective_transform_matches_kornia() {
+    let root: Value = serde_json::from_str(include_str!("fixtures/kornia.json")).unwrap();
+    let cases = root["cases"].as_array().unwrap().iter();
+    let mut count = 0;
+    for case in cases.filter(|c| c["op"] == "get_perspective_transform") {
+        let points = |name: &str| {
+            let v = &case["inputs"][name];
+            tensor3_on(&floats(v), shape(v), &autodiff_device()).require_grad()
+        };
+        let (src, dst) = (points("points_src"), points("points_dst"));
+        let out = get_perspective_transform(src.clone(), dst.clone());
+        let ctx = format!("get_perspective_transform {}", case["params"]);
+        // Entries in pixels are larger than image values, so the tolerance is relative too.
+        let expected = floats(&case["output"]);
+        assert_close(&to_vec(&out), &expected, FORWARD_ATOL, 1e-4, &ctx);
+        let w = &case["weight"];
+        let weight = tensor3_on(&floats(w), shape(w), &autodiff_device());
+        let grads = (out * weight).sum().backward();
+        check_grad(case, "points_src", to_vec(&src.grad(&grads).unwrap()), &ctx);
+        check_grad(case, "points_dst", to_vec(&dst.grad(&grads).unwrap()), &ctx);
+        count += 1;
+    }
+    assert_eq!(count, 3);
 }
 
 #[test]

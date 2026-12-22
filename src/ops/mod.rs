@@ -4,11 +4,13 @@ mod color;
 mod filters;
 mod geometric;
 pub(crate) mod grid;
+mod homography;
 mod resize;
 mod warp;
 
 pub use color::rgb_to_gray;
 pub use filters::{gaussian_blur2d, laplacian, sobel};
 pub use geometric::{crop, flip, rot90};
+pub use homography::get_perspective_transform;
 pub use resize::resize;
 pub use warp::{remap, warp_affine, warp_perspective};

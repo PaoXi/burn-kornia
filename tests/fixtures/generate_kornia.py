@@ -222,6 +222,21 @@ for seed in (1, 2, 3):
             align_corners=align,
         )
 
+SQUARE = torch.tensor([[-1.0, -1.0], [1.0, -1.0], [1.0, 1.0], [-1.0, 1.0]])
+QUADS = SQUARE + 0.8 * torch.rand(3, 4, 2) - 0.4
+for name, src, dst in (
+    ("normalized", QUADS, SQUARE + 0.8 * torch.rand(3, 4, 2) - 0.4),
+    ("pixels", (QUADS + 1.5) * 40, (SQUARE + 0.6 * torch.rand(3, 4, 2) + 1.5) * 60),
+    ("affine", SQUARE.expand(3, 4, 2).clone(), SQUARE.expand(3, 4, 2) * 0.5 + 0.1),
+):
+    case(
+        "get_perspective_transform",
+        "kornia.geometry.transform.get_perspective_transform",
+        kornia.geometry.transform.get_perspective_transform,
+        {"points_src": src, "points_dst": dst},
+        points=name,
+    )
+
 out = Path(__file__).with_name("kornia.json")
 out.write_text(
     json.dumps(

@@ -16,7 +16,7 @@ pub use losses::{
     charbonnier, ms_ssim, photometric_loss, psnr, ssim, ssim_map, PhotometricLossConfig,
 };
 pub use ops::{
-    crop, flip, gaussian_blur2d, laplacian, remap, resize, rgb_to_gray, rot90, sobel, warp_affine,
-    warp_perspective,
+    crop, flip, gaussian_blur2d, get_perspective_transform, laplacian, remap, resize, rgb_to_gray,
+    rot90, sobel, warp_affine, warp_perspective,
 };
 pub use types::{FlipAxis, Interpolation, PaddingMode, WarpOptions};
