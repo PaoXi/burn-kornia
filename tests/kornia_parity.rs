@@ -7,9 +7,10 @@ mod common;
 
 use burn::tensor::Tensor;
 use burn_kornia::{
-    crop, flip, gaussian_blur2d, get_perspective_transform, psnr, random_affine, remap, resize,
-    rgb_to_gray, rot90, sobel, ssim_map, warp_affine, warp_perspective, FlipAxis, PaddingMode,
-    RandomAffineConfig, WarpOptions,
+    crop, flip, gaussian_blur2d, get_perspective_transform, psnr, random_affine,
+    random_perspective, remap, resize, rgb_to_gray, rot90, sobel, ssim_map, warp_affine,
+    warp_perspective, FlipAxis, PaddingMode, RandomAffineConfig, RandomPerspectiveConfig,
+    WarpOptions,
 };
 use common::{assert_close, autodiff_device, tensor3_on, tensor4_on, to_vec};
 use serde_json::Value;
@@ -218,6 +219,18 @@ fn random_affine_matches_kornia() {
             ..Default::default()
         };
         random_affine(image, config, p["seed"].as_u64().unwrap()).0
+    });
+}
+
+#[test]
+fn random_perspective_matches_kornia() {
+    check_image("random_perspective", |image, p| {
+        let config = RandomPerspectiveConfig {
+            distortion_scale: p["distortion_scale"].as_f64().unwrap() as f32,
+            align_corners: p["align_corners"].as_bool().unwrap(),
+            ..Default::default()
+        };
+        random_perspective(image, config, p["seed"].as_u64().unwrap()).0
     });
 }
 

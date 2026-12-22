@@ -237,6 +237,29 @@ for name, src, dst in (
         points=name,
     )
 
+for seed in (1, 2, 3):
+    for align in (False, True):
+
+        def random_perspective_ref(image, seed=seed, align=align):
+            n, _, height, width = image.shape
+            aug = kornia.augmentation.RandomPerspective(0.6, p=1.0, align_corners=align)
+            params = aug.forward_parameters(image.shape)
+            u = torch.tensor(uniform_draws(seed, 8 * n)).reshape(n, 4, 2)
+            inwards = torch.tensor([[1.0, 1.0], [-1.0, 1.0], [-1.0, -1.0], [1.0, -1.0]])
+            offset = u * inwards * 0.6 * torch.tensor([width, height]) / 2
+            params["end_points"] = params["start_points"] + offset
+            return aug(image, params=params)
+
+        case(
+            "random_perspective",
+            "kornia.augmentation.RandomPerspective",
+            random_perspective_ref,
+            {"image": IMAGE},
+            seed=seed,
+            distortion_scale=0.6,
+            align_corners=align,
+        )
+
 out = Path(__file__).with_name("kornia.json")
 out.write_text(
     json.dumps(

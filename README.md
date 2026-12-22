@@ -15,10 +15,10 @@ an SSIM loss inside a model and train through it, like
 - **Learnable geometry**: affine, perspective and dense-flow warps with gradients to the image
   *and* to the transform.
 - **Image losses**: SSIM, MS-SSIM, Charbonnier and a combined photometric loss.
-- **Seeded augmentations**: affine, color jitter, erasing and a simple RandAugment-style mix of
-  the three, with matching transforms for boxes, keypoints and masks.
+- **Seeded augmentations**: affine, perspective, color jitter, erasing and a simple
+  RandAugment-style mix, with matching affine transforms for boxes, keypoints and masks.
 - **Checked against the originals**: outputs and gradients of the warps, most filters, PSNR, the
-  SSIM map and the affine augmentation are tested against real PyTorch and Kornia results.
+  SSIM map and the geometric augmentations are tested against real PyTorch and Kornia results.
 
 > Early release (0.1). The API may still change.
 
@@ -92,9 +92,10 @@ Images are `[N, C, H, W]` tensors of `f32`. The SSIM losses expect values in `[0
 | Augmentations | |
 |---|---|
 | `random_affine(image, config, seed)` | rotation, translation, scale, as in Kornia |
+| `random_perspective(image, config, seed)` | moves the four corners inwards, as in Kornia |
 | `color_jitter(image, config, seed)` | brightness, contrast, saturation, hue |
 | `random_erasing(image, config, seed)` | random rectangle fill |
-| `rand_augment(image, config, seed)` | random sequence of the above, without a global magnitude |
+| `rand_augment(image, config, seed)` | random sequence of affine, jitter and erasing, without a global magnitude |
 | `transform_bboxes`, `transform_keypoints`, `transform_mask` | apply the sampled affine to labels; not differentiable |
 
 Each image in a batch gets its own random parameters, returned as a `Vec` with one entry per
@@ -114,7 +115,7 @@ sequence of operations to the whole batch, with separate parameters for each ima
 
 `tests/kornia_parity.rs` checks outputs and gradients against PyTorch 2.16 and Kornia 0.9.2 for
 the warps, `remap`, `resize`, `gaussian_blur2d`, `sobel`, `rgb_to_gray`, `flip`, `rot90`, `psnr`,
-`ssim_map`, `get_perspective_transform` and `random_affine`.
+`ssim_map`, `get_perspective_transform`, `random_affine` and `random_perspective`.
 
 Known differences, including functions that share a name but not a convention:
 

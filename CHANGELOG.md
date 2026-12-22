@@ -8,6 +8,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 ### Added
 
 - `get_perspective_transform`: homography from four point pairs, with gradients to the points.
+- `random_perspective`: seeded perspective distortion, matching Kornia's `RandomPerspective`.
 
 ### Changed
 
