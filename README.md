@@ -26,7 +26,7 @@ an SSIM loss inside a model and train through it, like
 - **Checked against the originals**: outputs and gradients of the warps, most filters, PSNR, the
   SSIM map and the geometric augmentations are tested against real PyTorch and Kornia results.
 
-> Early release (0.2). The API may still change.
+> Early release (0.3). The API may still change.
 
 ## Example
 
