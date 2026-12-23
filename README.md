@@ -230,6 +230,72 @@ CPU: Intel i7-6850K. GPU: RTX 2080 Ti.
 Reproduce with
 `BURN_KORNIA_BACKEND=wgpu cargo run --release --features wgpu --example backend_benchmark`.
 
+## About the project
+
+**About why I did not just use burn-vision**
+
+I would use burn-vision for morphology, connected components, NMS and color conversion. Its
+`Transform2D` takes a fixed matrix. In burn-kornia the matrix is a tensor, so gradients reach it and
+it can be learned. Burn's own `affine_grid_2d` and `grid_sample_2d` already allow a learnable affine
+warp; burn-kornia builds on them.
+
+**About moving parts of it into Burn**
+
+I am open to it. If the Burn team wants parts of burn-kornia in Burn itself, that is fine with me,
+as long as I get credit for the work.
+
+**About why I did not use kornia-rs**
+
+kornia-rs is fast image processing on image buffers, without gradients. burn-kornia works on Burn
+tensors, so I can train through it. For preprocessing alone, I would look at kornia-rs. I have not
+benchmarked the two against each other.
+
+**About whether my project is an official Kornia project**
+
+It is not. I follow Kornia's defaults where I can, and I [list the
+differences](#how-it-compares-with-kornia) above.
+
+**About how I test it**
+
+I compare outputs and gradients with PyTorch 2.16 and Kornia 0.9.2 for the warps, `remap`, both
+resizes, `gaussian_blur2d`, `unsharp_mask`, `sobel`, `canny`, `rgb_to_gray`, `flip`, `rot90`,
+`psnr`, `ssim_map`, `total_variation`, `depth_smoothness_loss`, homographies, thin-plate splines,
+elastic deformation, `depth_to_3d`, `warp_frame_depth`, `random_affine`, `random_perspective` and
+`random_resized_crop`. The reference values and the script that generates them are in the
+repository. `ms_ssim`, `laplacian`, `charbonnier` and the other augmentations have no direct Kornia
+comparison. I test them against independent reference code and finite differences. CI runs on CPU. I
+ran all 363 tests on WGPU and CUDA too, on an RTX 2080 Ti, and they pass.
+
+**About how fast it is on my machine**
+
+On a GPU, `warp_affine` takes 8.7 ms and `ssim` 7.7 ms with WGPU, forward plus backward, for a batch
+of 8 RGB 256x256 images on an RTX 2080 Ti. On CPU it is slow: 324 ms and 500 ms on an i7-6850K. I
+have not published a comparison with Kornia.
+
+**About using my augmentations for training**
+
+They are made for it. Each image in a batch gets its own random parameters, and the same seed gives
+the same result. Boxes, keypoints and masks can follow `random_affine`, `random_resized_crop` and
+your own affine warps. Masks can also follow the elastic deformation, by reusing its noise. There
+are no label helpers for perspective.
+
+**About the photos in my depth demo**
+
+They are not real. I render them, which is how I know the true depth. I never use the true depth for
+learning. On 60 random scenes the average error was at most 5.9%, with a median of 2.2%. It also
+needs to know how the cameras moved. With real photos that has to be estimated first, and shiny or
+plain surfaces are harder.
+
+**About whether my crate works in the browser**
+
+It does, through WebGPU, and my demo shows it. A web page cannot wait for the GPU, so `canny` and
+fitting a thin-plate spline have separate async versions that I added for it.
+
+**About whether I will maintain it**
+
+I will, and my colleagues at work can help me with that. I would also be happy to have more people
+involved, so if you want to help maintain it, tell me.
+
 ## Contributing
 
 Missing operations are listed in the
