@@ -216,6 +216,9 @@ Missing operations are listed in the
 [issues](https://github.com/PaoXi/burn-kornia/issues), and most are self-contained.
 [CONTRIBUTING.md](https://github.com/PaoXi/burn-kornia/blob/main/CONTRIBUTING.md) explains how to add one.
 
+The idea, the architecture and the design are mine. I used AI to validate the architecture and to
+write most of the code following that design. It started with DeepSeek.
+
 ## License
 
 [MIT](https://github.com/PaoXi/burn-kornia/blob/main/LICENSE-MIT) or [Apache-2.0](https://github.com/PaoXi/burn-kornia/blob/main/LICENSE-APACHE), at your option.
