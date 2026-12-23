@@ -4,6 +4,21 @@ use crate::{Straighten, SIZE, SOURCE, STEPS};
 use burn::tensor::Device;
 use wasm_bindgen::prelude::*;
 
+extern "C" {
+    fn __wasm_call_ctors();
+}
+
+/// Runs once, when the module is loaded.
+///
+/// Burn's shader compiler registers its parts in static constructors. Unless the program calls
+/// them itself, the linker makes every call from JavaScript run all of them again, and a single
+/// optimization step makes thousands of such calls: it then takes over a second.
+#[wasm_bindgen(start)]
+fn run_constructors() {
+    // SAFETY: provided by the linker, and called only here, before anything else runs.
+    unsafe { __wasm_call_ctors() };
+}
+
 /// The demo, as seen from JavaScript. Await each call before making the next one.
 #[wasm_bindgen]
 pub struct Demo(Straighten);

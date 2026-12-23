@@ -32,7 +32,9 @@ one ends up straight. It needs a GPU.
 - `src/browser.rs`: the JavaScript bindings.
 - `index.html`: the page.
 
-Two things differ from native code. The device must be created with
+Three things differ from native code. The program must call `__wasm_call_ctors` once when it
+starts, or every call from JavaScript repeats all static constructors, which makes the demo around
+25 times slower. The device must be created with
 `Device::wgpu_options().init_async()`, and results must be read with `into_data_async`, because a
 browser cannot block while it waits for the GPU. In `burn-kornia` itself, `canny` and
 `get_tps_transform` read a result back while they run, so they do not work in a browser yet.
