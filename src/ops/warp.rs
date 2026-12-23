@@ -206,5 +206,10 @@ pub fn remap(image: Tensor<4>, grid: Tensor<4>, options: WarpOptions) -> Tensor<
         gd[2],
         gd[3]
     );
+    // Burn 0.22.1 expects x and y next to each other in memory on the GPU, and samples the wrong
+    // places when they are not, as in a permuted `[N, 2, H, W]` flow. `cat` lays them out again.
+    // Not needed once we use a Burn release with https://github.com/tracel-ai/burn/pull/6606.
+    let [x, y] = [0, 1].map(|i| grid.clone().slice_dim(3, i..i + 1));
+    let grid = Tensor::cat(vec![x, y], 3);
     image.grid_sample_2d(grid, options.to_burn_options())
 }

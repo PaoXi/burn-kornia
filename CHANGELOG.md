@@ -9,6 +9,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 - `depth_to_3d` and `warp_frame_depth`: rebuild one camera view from another with a depth map.
 
+### Fixed
+
+- `remap` on WGPU and CUDA gave a wrong image, without an error, when the grid came from `permute`
+  (for example from a `[N, 2, H, W]` flow) and the device had no autodiff, as in inference. This
+  works around a bug in Burn 0.22.1.
+
 ## [0.2.0] - 2026-12-22
 
 ### Added

@@ -726,3 +726,19 @@ fn perspective_gradients_stay_finite_when_the_denominator_is_zero() {
         assert!(g.iter().all(|v| v.is_finite()), "{g:?}");
     }
 }
+
+#[test]
+fn remap_accepts_a_permuted_grid() {
+    // Flow networks return `[N, 2, H, W]`. After `permute`, x and y are not neighbors in memory.
+    let (h, w) = (3, 4);
+    let center = |i: usize, size: usize| (2 * i + 1) as f32 / size as f32 - 1.0;
+    let mut coordinates: Vec<f32> = (0..h * w).map(|i| center(i % w, w)).collect();
+    coordinates.extend((0..h * w).map(|i| center(i / w, h)));
+    let pixels: Vec<f32> = (0..h * w).map(|i| i as f32).collect();
+    for device in [base_device(), base_device().autodiff()] {
+        let image = tensor4_on(&pixels, [1, 1, h, w], &device);
+        let grid = tensor4_on(&coordinates, [1, 2, h, w], &device).permute([0, 2, 3, 1]);
+        let out = remap(image, grid, WarpOptions::default());
+        assert_close(&to_vec(&out), &pixels, 1e-5, 0.0, &format!("{device:?}"));
+    }
+}
