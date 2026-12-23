@@ -54,12 +54,21 @@ More in [`examples/`](https://github.com/PaoXi/burn-kornia/tree/main/examples):
 
 ```bash
 cargo run --release --example straighten  # the animation above; takes a few minutes on CPU
+cargo run --release --example depth_from_photos  # learns a depth map; about a minute on CPU
 cargo run --release --example stn_mnist   # trains two digit classifiers; 6 minutes on CPU
 cargo run --example stn_ssim              # warp + SSIM, gradients into the affine matrix
 cargo run --example flow_warp             # dense flow warp
 cargo run --example ssim_training         # optimize an image with SSIM
 cargo run --example augmentation_replay   # seeded augmentation with label transforms
 ```
+
+`depth_from_photos` learns how far away everything is from three views of a scene, without ever
+being told a depth. If the depth of the middle view is right, `warp_frame_depth` can rebuild that
+view from its two neighbours, and the error of the rebuilt image flows back into the depth. The
+scene is rendered, so the true depth is known: the learned one ends up 3.0% off on average, with
+most of the visible errors at the edges of the spheres. View, learned depth, true depth:
+
+![A flat depth map turns into four spheres on a floor while gradient descent runs](https://github.com/PaoXi/burn-kornia/raw/main/assets/depth_from_photos.gif)
 
 `stn_mnist` trains a Spatial Transformer Network on MNIST digits rotated by up to 60 degrees. With
 a learned `warp_affine` in front, the same classifier reaches 96.7% test accuracy instead of 95.3%

@@ -8,6 +8,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 ### Added
 
 - `depth_to_3d` and `warp_frame_depth`: rebuild one camera view from another with a depth map.
+- Example `depth_from_photos`: learns a depth map from three views, without depth labels.
 
 ### Fixed
 
