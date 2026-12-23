@@ -1,6 +1,7 @@
 //! JavaScript bindings.
 
-use crate::{Straighten, SIZE, SOURCE, STEPS};
+use crate::scene::{depth_color, Scene, FOCAL, H, W};
+use crate::{DepthFromPhotos, Straighten, SIZE, SOURCE, STEPS};
 use burn::tensor::Device;
 use wasm_bindgen::prelude::*;
 
@@ -19,7 +20,7 @@ fn run_constructors() {
     unsafe { __wasm_call_ctors() };
 }
 
-/// The demo, as seen from JavaScript. Await each call before making the next one.
+/// The card demo, as seen from JavaScript. Await each call before making the next one.
 #[wasm_bindgen]
 pub struct Demo(Straighten);
 
@@ -71,6 +72,90 @@ impl Demo {
     pub fn steps() -> usize {
         STEPS
     }
+}
+
+/// The depth demo, as seen from JavaScript. Await each call before making the next one.
+#[wasm_bindgen]
+pub struct DepthDemo(DepthFromPhotos);
+
+#[wasm_bindgen]
+impl DepthDemo {
+    /// Connect to the GPU and take the photos of the first scene.
+    pub async fn start() -> Result<DepthDemo, JsError> {
+        console_error_panic_hook::set_once();
+        let device = Device::wgpu_options().init_async().await?;
+        Ok(DepthDemo(DepthFromPhotos::new(&Scene::default(), device)))
+    }
+
+    /// Take photos of a random scene. The same seed always gives the same scene.
+    pub fn random_scene(&mut self, seed: u32) {
+        self.0.set_scene(&Scene::random(seed));
+    }
+
+    pub fn restart(&mut self) {
+        self.0.restart();
+    }
+
+    /// Run some optimization steps. Returns whether there are steps left.
+    pub async fn advance(&mut self, count: usize) -> bool {
+        self.0.advance(count).await
+    }
+
+    /// RGBA pixels of the left (0), middle (1) or right (2) photo.
+    pub fn photo(&self, index: usize) -> Vec<u8> {
+        rgba(&self.0.photos()[index])
+    }
+
+    /// The learned depth in meters, row by row.
+    pub fn depth(&self) -> Vec<f32> {
+        self.0.depth().to_vec()
+    }
+
+    /// RGBA pixels that show the learned depth.
+    pub fn depth_image(&self) -> Vec<u8> {
+        depth_rgba(self.0.depth())
+    }
+
+    /// RGBA pixels that show the true depth.
+    pub fn truth_image(&self) -> Vec<u8> {
+        depth_rgba(self.0.truth())
+    }
+
+    /// Average error of the learned depth, in percent.
+    pub fn error(&self) -> f32 {
+        self.0.error()
+    }
+
+    pub fn loss(&self) -> f32 {
+        self.0.loss()
+    }
+
+    pub fn width() -> usize {
+        W
+    }
+
+    pub fn height() -> usize {
+        H
+    }
+
+    /// Focal length of the camera in pixels.
+    pub fn focal() -> f32 {
+        FOCAL
+    }
+
+    pub fn steps() -> usize {
+        DepthFromPhotos::STEPS
+    }
+}
+
+fn depth_rgba(depth: &[f32]) -> Vec<u8> {
+    depth
+        .iter()
+        .flat_map(|d| {
+            let [r, g, b] = depth_color(*d).map(|v| (v * 255.0).round() as u8);
+            [r, g, b, 255]
+        })
+        .collect()
 }
 
 /// Planar `[3, H, W]` values in `[0, 1]` to RGBA bytes.

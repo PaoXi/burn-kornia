@@ -1,11 +1,21 @@
-//! Browser version of `examples/straighten.rs`: the visitor tilts a card by dragging its
-//! corners, and gradient descent learns the perspective transform that undoes the tilt.
+//! Two browser demos.
 //!
-//! [`Straighten`] also runs natively, which is how `tests/converges.rs` checks it. The
-//! JavaScript bindings are in `browser`.
+//! [`Straighten`] is the browser version of `examples/straighten.rs`: the visitor tilts a card
+//! by dragging its corners, and gradient descent learns the perspective transform that undoes
+//! the tilt. [`DepthFromPhotos`] is `examples/depth_from_photos`: it learns the depth of a scene.
+//!
+//! Both also run natively, which is how `tests/converges.rs` checks them. The JavaScript
+//! bindings are in `browser`.
 
 #[cfg(target_family = "wasm")]
 mod browser;
+mod depth;
+#[path = "../../examples/depth_from_photos/learner.rs"]
+mod learner;
+#[path = "../../examples/depth_from_photos/scene.rs"]
+pub mod scene;
+
+pub use depth::DepthFromPhotos;
 
 use burn::tensor::{Device, Tensor, TensorData};
 use burn_kornia::{

@@ -1,0 +1,39 @@
+:root {
+  color-scheme: dark;
+  --ink: #0d1117; --paper: #f6f1e7; --muted: #a8a4b5; --line: #30333f;
+  --orange: #ff7a3d; --yellow: #ffd166;
+  --mono: ui-monospace, "JetBrains Mono", "SF Mono", Menlo, Consolas, monospace;
+}
+* { box-sizing: border-box; }
+body {
+  margin: 0 auto; padding: 2.5rem clamp(1rem, 4vw, 3rem) 3rem; max-width: 70rem;
+  background: var(--ink); color: var(--paper);
+  font: 1rem/1.55 system-ui, sans-serif;
+}
+h1 { margin: 0 0 .5rem; font-size: clamp(1.75rem, 4vw, 2.5rem); line-height: 1.15; text-wrap: balance; }
+p { margin: 0; max-width: 62ch; }
+a { color: var(--yellow); }
+:focus-visible { outline: 2px solid var(--yellow); outline-offset: 3px; }
+nav { display: flex; flex-wrap: wrap; gap: .25rem 1.5rem; margin-bottom: 1.5rem; font-size: .95rem; }
+nav a { padding: .4rem 0; }
+nav a[aria-current] { color: var(--paper); font-weight: 600; text-decoration: none; }
+figure { margin: 0; min-width: 0; }
+figcaption { margin-top: .6rem; color: var(--muted); font-size: .9rem; }
+figcaption b { color: var(--paper); font-weight: 600; }
+.stage { position: relative; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; touch-action: pan-y; }
+.controls { display: flex; flex-wrap: wrap; align-items: center; gap: .75rem; }
+.controls button { font: inherit; font-weight: 600; padding: .6rem 1.2rem; min-height: 44px; border-radius: 6px; cursor: pointer; border: 1px solid var(--line); background: none; color: inherit; }
+.controls button:hover { border-color: var(--muted); }
+.controls #run { background: var(--orange); border-color: var(--orange); color: #1a0d06; min-width: 8.5rem; }
+.controls #run:hover { background: #ff9360; }
+button:disabled { opacity: .5; cursor: default; }
+#status { color: var(--muted); font-variant-numeric: tabular-nums; }
+.detail { margin-top: 2.25rem; padding-top: 1.75rem; border-top: 1px solid var(--line); }
+.detail p + p, #unsupported p + p { margin-top: .6rem; }
+#unsupported { margin-top: 2rem; padding: 1.25rem 1.5rem; border: 1px solid var(--orange); border-radius: 6px; }
+#unsupported img { display: block; max-width: 100%; margin-top: 1rem; }
+#unsupported code { font: .9em var(--mono); overflow-wrap: anywhere; }
+[hidden] { display: none !important; }
+@media (max-width: 40rem) {
+  body { padding-top: 1.5rem; }
+}

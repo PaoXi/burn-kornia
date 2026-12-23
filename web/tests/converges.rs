@@ -1,13 +1,16 @@
-//! Tilts that a visitor can make should all end up straight. Needs a GPU:
+//! Tilts that a visitor can make should all end up straight, and the depth of random scenes
+//! should be learned. Needs a GPU:
 //! `cargo test --release -- --ignored --nocapture`
 
 use burn::tensor::{Device, DeviceKind};
-use burn_kornia_web::{Straighten, CARD, SIZE};
+use burn_kornia_web::scene::Scene;
+use burn_kornia_web::{DepthFromPhotos, Straighten, CARD, SIZE};
 
 /// How far each corner can be dragged. Same as in `index.html`.
 const REACH: f32 = 0.25;
 
 const TRIALS: usize = 60;
+const SCENES: u32 = 60;
 
 #[test]
 #[ignore = "needs a GPU"]
@@ -38,4 +41,29 @@ fn random_tilts_end_up_straight() {
         failed += (worst > 2.0) as usize;
     }
     assert_eq!(failed, 0, "{failed} of {TRIALS} tilts were not undone");
+}
+
+#[test]
+#[ignore = "needs a GPU"]
+fn depth_of_random_scenes_is_learned() {
+    let device = Device::wgpu(DeviceKind::DefaultDevice);
+    let mut demo = DepthFromPhotos::new(&Scene::default(), device);
+    let mut errors = Vec::new();
+    for seed in 0..SCENES {
+        demo.set_scene(&Scene::random(seed));
+        while pollster::block_on(demo.advance(50)) {}
+        println!(
+            "{seed:2}  loss {:.4}  depth error {:.1}%",
+            demo.loss(),
+            demo.error()
+        );
+        errors.push(demo.error());
+    }
+    errors.sort_by(f32::total_cmp);
+    println!("median {:.1}%", errors[errors.len() / 2]);
+    let failed = errors.iter().filter(|e| **e > 10.0).count();
+    assert_eq!(
+        failed, 0,
+        "the depth of {failed} of {SCENES} scenes is wrong"
+    );
 }

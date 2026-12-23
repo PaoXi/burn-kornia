@@ -3,7 +3,7 @@ name: Browser demo
 on:
   push:
     branches: [main]
-    paths: ["web/**", "src/**", "assets/**", "Cargo.toml", ".github/workflows/pages.yml"]
+    paths: ["web/**", "src/**", "assets/**", "examples/depth_from_photos/**", "Cargo.toml", ".github/workflows/pages.yml"]
   workflow_dispatch:
 
 permissions:

@@ -7,5 +7,5 @@ cargo build --release --target wasm32-unknown-unknown
 rm -rf dist
 wasm-bindgen --target web --no-typescript --remove-name-section --out-dir dist/pkg \
     "${CARGO_TARGET_DIR:-target}/wasm32-unknown-unknown/release/burn_kornia_web.wasm"
-cp index.html ../assets/card.png ../assets/straighten.gif dist/
+cp ./*.html ./*.css ./*.js ../assets/{card.png,straighten.gif,depth_from_photos.gif} dist/
 du -h dist/pkg/*.wasm

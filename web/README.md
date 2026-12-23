@@ -1,8 +1,13 @@
-# Browser demo
+# Browser demos
 
-<https://paoxi.github.io/burn-kornia/>: tilt a card by its corners, and gradient descent learns the
-perspective transform that undoes it. It is [`examples/straighten.rs`](../examples/straighten.rs)
-compiled to WebAssembly, with Burn's WGPU backend running on WebGPU.
+- <https://paoxi.github.io/burn-kornia/>: tilt a card by its corners, and gradient descent learns
+  the perspective transform that undoes it, as in
+  [`examples/straighten.rs`](../examples/straighten.rs).
+- <https://paoxi.github.io/burn-kornia/depth.html>: gradient descent learns the depth of a scene
+  from three photos, and the photo turns into 3D. It runs the code of
+  [`examples/depth_from_photos`](../examples/depth_from_photos).
+
+They are compiled to WebAssembly, with Burn's WGPU backend running on WebGPU.
 
 ## Build
 
@@ -24,7 +29,7 @@ cargo test --release -- --ignored --nocapture
 ```
 
 runs the same code natively on 60 random tilts within the range of the page, and checks that each
-one ends up straight. It needs a GPU.
+one ends up straight. It also learns the depth of 60 random scenes. It needs a GPU.
 
 The page has been run in Chrome on Linux and Android, and in Firefox 162 on Linux. Firefox does not
 turn WebGPU on by default there yet: set `dom.webgpu.enabled` and `gfx.webgpu.ignore-blocklist` to
@@ -32,9 +37,10 @@ turn WebGPU on by default there yet: set `dom.webgpu.enabled` and `gfx.webgpu.ig
 
 ## Files
 
-- `src/lib.rs`: the optimization.
+- `src/lib.rs`: the card demo. `index.html` is its page.
+- `src/depth.rs`: the depth demo. `depth.html` is its page, and `view3d.js` draws the 3D view.
 - `src/browser.rs`: the JavaScript bindings.
-- `index.html`: the page.
+- `style.css`, `common.js`: shared by the pages.
 
 Three things differ from native code. The program must call `__wasm_call_ctors` once when it
 starts, or every call from JavaScript repeats all static constructors, which makes the demo around
