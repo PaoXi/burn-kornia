@@ -11,6 +11,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - `random_resized_crop`: a random crop per image, resized to a fixed size.
 - `AffineParams`: a trait for the parameters that `transform_bboxes`, `transform_keypoints` and
   `transform_mask` accept, so that labels can follow a crop or your own affine warp.
+- `canny_async` and `get_tps_transform_async`, which also work in a browser.
 - Example `depth_from_photos`: learns a depth map from three views, without depth labels. It
   also runs in the browser, where the photo turns into 3D while it learns.
 

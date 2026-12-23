@@ -12,7 +12,7 @@ mod resize;
 mod tps;
 mod warp;
 
-pub use canny::{canny, CannyOptions};
+pub use canny::{canny, canny_async, CannyOptions};
 pub use color::rgb_to_gray;
 pub use depth::{depth_to_3d, warp_frame_depth};
 pub use elastic::{elastic_transform2d, ElasticOptions};
@@ -21,5 +21,5 @@ pub use geometric::{crop, flip, rot90};
 pub use homography::get_perspective_transform;
 pub(crate) use homography::host_perspective_transform;
 pub use resize::{resize, resize_antialiased};
-pub use tps::{get_tps_transform, warp_image_tps, warp_points_tps};
+pub use tps::{get_tps_transform, get_tps_transform_async, warp_image_tps, warp_points_tps};
 pub use warp::{remap, warp_affine, warp_perspective};

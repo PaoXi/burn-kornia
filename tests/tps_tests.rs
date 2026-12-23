@@ -3,7 +3,9 @@
 mod common;
 
 use burn::tensor::Tensor;
-use burn_kornia::{get_tps_transform, warp_image_tps, warp_points_tps, WarpOptions};
+use burn_kornia::{
+    get_tps_transform, get_tps_transform_async, warp_image_tps, warp_points_tps, WarpOptions,
+};
 use common::*;
 
 const SOURCE: [[f32; 2]; 6] = [
@@ -25,6 +27,16 @@ fn spline_passes_through_every_point() {
     let (kernel, affine) = get_tps_transform(points(&SOURCE), points(&target));
     let moved = warp_points_tps(points(&SOURCE), points(&SOURCE), kernel, affine);
     assert_close(&to_vec(&moved), &target.concat(), 1e-5, 0.0, "points");
+}
+
+#[test]
+fn async_version_gives_the_same_result() {
+    let target = SOURCE.map(|[x, y]| [x + 0.1 * y * y, y - 0.2 * x * x]);
+    let (kernel, affine) = get_tps_transform(points(&SOURCE), points(&target));
+    let fit = get_tps_transform_async(points(&SOURCE), points(&target));
+    let (k, a) = pollster::block_on(fit);
+    assert_eq!(to_vec(&k), to_vec(&kernel));
+    assert_eq!(to_vec(&a), to_vec(&affine));
 }
 
 #[test]

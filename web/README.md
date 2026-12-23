@@ -46,8 +46,8 @@ Three things differ from native code. The program must call `__wasm_call_ctors` 
 starts, or every call from JavaScript repeats all static constructors, which makes the demo around
 25 times slower. The device must be created with
 `Device::wgpu_options().init_async()`, and results must be read with `into_data_async`, because a
-browser cannot block while it waits for the GPU. In `burn-kornia` itself, `canny` and
-`get_tps_transform` read a result back while they run, so they do not work in a browser yet.
+browser cannot block while it waits for the GPU. For the same
+reason, use `canny_async` and `get_tps_transform_async` from `burn-kornia` here.
 
 The page is published by [`pages.yml`](../.github/workflows/pages.yml) on every push to `main` that
 changes it or the library.

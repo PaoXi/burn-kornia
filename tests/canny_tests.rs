@@ -3,7 +3,7 @@
 mod common;
 
 use burn::tensor::Tensor;
-use burn_kornia::{canny, CannyOptions};
+use burn_kornia::{canny, canny_async, CannyOptions};
 use common::*;
 
 fn draw(h: usize, w: usize, f: impl Fn(usize, usize) -> f32) -> Tensor<4> {
@@ -71,6 +71,24 @@ fn hysteresis_follows_a_long_weak_edge_to_a_strong_one() {
     assert_eq!(last_row(canny(image(1.0), options).1), 1.0);
     // Without a strong part, the same weak edge disappears.
     assert_eq!(last_row(canny(image(0.3), options).1), 0.0);
+}
+
+#[test]
+fn async_version_gives_the_same_result() {
+    let image = draw(40, 30, |row, col| {
+        ((row * 7 + col * col) % 23) as f32 / 23.0
+    });
+    for hysteresis in [true, false] {
+        let options = CannyOptions {
+            hysteresis,
+            ..Default::default()
+        };
+        let (magnitude, edges) = canny(image.clone(), options);
+        let (m, e) = pollster::block_on(canny_async(image.clone(), options));
+        assert_eq!(to_vec(&m), to_vec(&magnitude));
+        assert_eq!(to_vec(&e), to_vec(&edges));
+        assert!(to_vec(&e).contains(&1.0));
+    }
 }
 
 #[test]

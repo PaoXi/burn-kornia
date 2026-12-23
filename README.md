@@ -202,6 +202,8 @@ BURN_KORNIA_BACKEND=cuda cargo test --features cuda
   This includes `transform_mask`, so call it on a plain Flex device.
 - `cuda` and `cpu` pin `llvm-sys` to 231.0.5 to avoid a build failure in Burn 0.22.1's
   dependencies.
+- In a browser, use `canny_async` and `get_tps_transform_async`: the plain versions wait for the GPU,
+  which a web page cannot do.
 - On Jetson Orin, build with `RUSTFLAGS="-C target-feature=+fp16"`. CUDA does not build on
   JetPack 5 because its glibc is too old; WGPU does.
 

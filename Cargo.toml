@@ -33,6 +33,7 @@ cuda = ["burn/cuda", "dep:llvm-sys"]
 burn = { version = "0.22.1", default-features = false, features = ["optim"] }
 burn-dataset = { version = "0.22.1", default-features = false, features = ["vision"] }
 image = { version = "0.25", default-features = false, features = ["gif", "png"] }
+pollster = "0.4"
 serde_json = "1.0"
 
 [lints.clippy]

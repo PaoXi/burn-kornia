@@ -12,7 +12,8 @@ use burn::tensor::{Tensor, TensorData};
 /// `points_src` that were passed here.
 ///
 /// The linear system is inverted on the host in `f64`, which waits for the device once per
-/// call. Gradients still flow to both sets of points on every backend.
+/// call. Gradients still flow to both sets of points on every backend. In a browser, where waiting
+/// is not possible, use [`get_tps_transform_async`].
 ///
 /// # Arguments
 /// * `points_src` — `[N, K, 2]` points as `(x, y)`, in any coordinate system.
@@ -27,6 +28,28 @@ use burn::tensor::{Tensor, TensorData};
 /// Panics if the shapes differ or are not `[N, K, 2]` with `N > 0` and `K >= 3`, or if the
 /// source points do not define a spline: all on one line, repeated, or not finite.
 pub fn get_tps_transform(points_src: Tensor<3>, points_dst: Tensor<3>) -> (Tensor<3>, Tensor<3>) {
+    let (system, target) = linear_system(points_src, points_dst);
+    let values = system.clone().detach().into_data();
+    solve(system, target, values)
+}
+
+/// Like [`get_tps_transform`], for programs that cannot block while they wait for the device,
+/// such as WebAssembly in a browser.
+///
+/// # Panics
+/// Panics like [`get_tps_transform`], or if reading from the device fails.
+pub async fn get_tps_transform_async(
+    points_src: Tensor<3>,
+    points_dst: Tensor<3>,
+) -> (Tensor<3>, Tensor<3>) {
+    let (system, target) = linear_system(points_src, points_dst);
+    let values = system.clone().detach().into_data_async().await;
+    let values = values.expect("get_tps_transform_async: read from the device");
+    solve(system, target, values)
+}
+
+/// The matrix and the right-hand side of the equations for the weights.
+fn linear_system(points_src: Tensor<3>, points_dst: Tensor<3>) -> (Tensor<3>, Tensor<3>) {
     let [n, k, d] = points_src.dims();
     assert!(
         n > 0 && k >= 3 && d == 2 && points_dst.dims() == [n, k, d],
@@ -47,12 +70,7 @@ pub fn get_tps_transform(points_src: Tensor<3>, points_dst: Tensor<3>) -> (Tenso
     );
     let system = Tensor::cat(vec![top, bottom], 1);
     let target = Tensor::cat(vec![points_dst, Tensor::zeros([n, 3, 2], &device)], 1);
-
-    let weights = solve(system, target);
-    (
-        weights.clone().slice_dim(1, 0..k),
-        weights.slice_dim(1, k..k + 3),
-    )
+    (system, target)
 }
 
 /// Move points with a thin-plate spline from [`get_tps_transform`].
@@ -159,10 +177,11 @@ fn kernel_matrix(points: Tensor<3>, centers: Tensor<3>) -> Tensor<3> {
     squared * ln * 0.5
 }
 
-/// Solve `a x = b` for a batch of small square systems, with gradients to `a` and `b`.
-fn solve(a: Tensor<3>, b: Tensor<3>) -> Tensor<3> {
+/// Solve `a x = b` for a batch of small square systems, with gradients to `a` and `b`. `values`
+/// are the values of `a`. Returns the kernel weights and the 3 rows of affine weights.
+fn solve(a: Tensor<3>, b: Tensor<3>, values: TensorData) -> (Tensor<3>, Tensor<3>) {
     let [n, size, _] = a.dims();
-    let values: Vec<f64> = a.clone().detach().into_data().iter::<f64>().collect();
+    let values: Vec<f64> = values.iter::<f64>().collect();
     let inverse: Vec<f32> = values
         .chunks(size * size)
         .flat_map(|m| invert(m, size))
@@ -173,7 +192,11 @@ fn solve(a: Tensor<3>, b: Tensor<3>) -> Tensor<3> {
     // One step of iterative refinement. With the inverse and the first estimate held constant,
     // its derivative is `inverse (db - da x)`, which is that of the exact solution.
     let x = inverse.clone().matmul(b.clone().detach());
-    x.clone() + inverse.matmul(b - a.matmul(x))
+    let weights = x.clone() + inverse.matmul(b - a.matmul(x));
+    (
+        weights.clone().slice_dim(1, 0..size - 3),
+        weights.slice_dim(1, size - 3..size),
+    )
 }
 
 /// Invert a symmetric row-major matrix by Gauss-Jordan elimination with partial pivoting.

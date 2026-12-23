@@ -47,7 +47,8 @@ impl Default for CannyOptions {
 /// in `[0, 1]`, a full black to white step has a magnitude of about 2.6 with the default blur.
 ///
 /// Following weak edges to a strong one repeats until nothing changes, which has to be read
-/// back from the device every few steps. Set `hysteresis` to `false` to avoid that.
+/// back from the device every few steps. Set `hysteresis` to `false` to avoid that. In a browser,
+/// where waiting is not possible, use [`canny_async`].
 ///
 /// # Arguments
 /// * `image` — `[N, 1, H, W]` or `[N, 3, H, W]` float tensor.
@@ -63,6 +64,41 @@ impl Default for CannyOptions {
 /// thresholds are not finite with `0 <= low <= high`, or if [`gaussian_blur2d`] rejects the
 /// blur. Its reflect padding needs an image larger than half the kernel.
 pub fn canny(image: Tensor<4>, options: CannyOptions) -> (Tensor<4>, Tensor<4>) {
+    let (magnitude, mut strong, weak) = thresholds(image, options);
+    if !options.hysteresis {
+        return (magnitude, (weak + strong) * 0.5);
+    }
+    loop {
+        let (grown, changed) = connect(strong, &weak);
+        strong = grown;
+        if !changed.into_scalar::<bool>() {
+            return (magnitude, strong);
+        }
+    }
+}
+
+/// Like [`canny`], for programs that cannot block while they wait for the device, such as
+/// WebAssembly in a browser.
+///
+/// # Panics
+/// Panics like [`canny`], or if reading from the device fails.
+pub async fn canny_async(image: Tensor<4>, options: CannyOptions) -> (Tensor<4>, Tensor<4>) {
+    let (magnitude, mut strong, weak) = thresholds(image, options);
+    if !options.hysteresis {
+        return (magnitude, (weak + strong) * 0.5);
+    }
+    loop {
+        let (grown, changed) = connect(strong, &weak);
+        strong = grown;
+        let changed = changed.into_scalar_async::<bool>().await;
+        if !changed.expect("canny_async: read from the device") {
+            return (magnitude, strong);
+        }
+    }
+}
+
+/// The gradient magnitude on the ridges, and the pixels above the high and the low threshold.
+fn thresholds(image: Tensor<4>, options: CannyOptions) -> (Tensor<4>, Tensor<4>, Tensor<4>) {
     let dims = image.dims();
     assert!(
         dims.iter().all(|&d| d > 0) && (dims[1] == 1 || dims[1] == 3),
@@ -91,12 +127,7 @@ pub fn canny(image: Tensor<4>, options: CannyOptions) -> (Tensor<4>, Tensor<4>) 
 
     let weak = magnitude.clone().detach().greater_elem(low).float();
     let strong = magnitude.clone().detach().greater_elem(high).float();
-    let edges = if options.hysteresis {
-        connect(strong, weak)
-    } else {
-        (weak + strong) * 0.5
-    };
-    (magnitude, edges)
+    (magnitude, strong, weak)
 }
 
 fn magnitude(gx: Tensor<4>, gy: Tensor<4>) -> Tensor<4> {
@@ -138,20 +169,17 @@ fn ridges(gx: Tensor<4>, gy: Tensor<4>) -> Tensor<4, Bool> {
         .bool_or(is(3.0).bool_and(rising))
 }
 
-/// Grow the strong edges through their weak neighbours until nothing changes.
-fn connect(mut strong: Tensor<4>, weak: Tensor<4>) -> Tensor<4> {
+/// Grow the strong edges through their weak neighbours by a few steps. Also returns whether that
+/// changed anything.
+fn connect(mut strong: Tensor<4>, weak: &Tensor<4>) -> (Tensor<4>, Tensor<1, Bool>) {
     let neighbours = MaxPoolOptions::new([3, 3])
         .with_stride([1, 1])
         .with_padding([1, 1]);
-    loop {
-        let before = strong.clone();
-        for _ in 0..STEPS_PER_CHECK {
-            let grown = max_pool2d(strong, neighbours.clone());
-            strong = grown * weak.clone();
-        }
-        let changed: bool = strong.clone().not_equal(before).any().into_scalar();
-        if !changed {
-            return strong;
-        }
+    let before = strong.clone();
+    for _ in 0..STEPS_PER_CHECK {
+        let grown = max_pool2d(strong, neighbours.clone());
+        strong = grown * weak.clone();
     }
+    let changed = strong.clone().not_equal(before).any();
+    (strong, changed)
 }
