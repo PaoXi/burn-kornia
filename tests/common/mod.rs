@@ -34,11 +34,41 @@ pub fn skip_nearest(test_name: &str) {
     );
 }
 
+/// Waits for the GPU when the thread of a test ends.
+///
+/// A test that only checks a shape, or that panics, can leave work in the queue. If the program
+/// exits while WGPU still has work to do, it can crash in the driver.
+struct WaitForDevice(Device);
+
+impl Drop for WaitForDevice {
+    fn drop(&mut self) {
+        // Burn's thread-locals may already be gone on this thread, so wait from a new one.
+        let device = self.0.clone();
+        let wait = std::thread::spawn(move || device.sync());
+        if !matches!(wait.join(), Ok(Ok(()))) {
+            eprintln!("could not wait for the device");
+        }
+    }
+}
+
+thread_local! {
+    static WAIT_FOR_DEVICE: std::cell::OnceCell<WaitForDevice> =
+        const { std::cell::OnceCell::new() };
+}
+
 /// Plain (non-autodiff) device for forward / finite-difference evaluations.
 ///
 /// Defaults to CPU/Flex; set `BURN_KORNIA_BACKEND=cuda|wgpu|cpu` and compile with the
 /// matching crate feature to run the same test suite on another backend.
 pub fn base_device() -> Device {
+    let device = open_device();
+    WAIT_FOR_DEVICE.with(|wait| {
+        wait.get_or_init(|| WaitForDevice(device.clone()));
+    });
+    device
+}
+
+fn open_device() -> Device {
     match selected_backend().as_str() {
         "flex" => {
             #[cfg(feature = "flex")]

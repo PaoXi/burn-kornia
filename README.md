@@ -204,6 +204,9 @@ BURN_KORNIA_BACKEND=cuda cargo test --features cuda
   dependencies.
 - In a browser, use `canny_async` and `get_tps_transform_async`: the plain versions wait for the GPU,
   which a web page cannot do.
+- A program on WGPU can crash at exit, inside the GPU driver, if work is still queued. Reading a
+  result waits for the work before it. If the last result is never read, call `device.sync()` before
+  the program ends. Seen with an NVIDIA GPU on Linux.
 - On Jetson Orin, build with `RUSTFLAGS="-C target-feature=+fp16"`. CUDA does not build on
   JetPack 5 because its glibc is too old; WGPU does.
 
