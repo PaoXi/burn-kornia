@@ -9,7 +9,8 @@ undoes the tilt, using gradients that flow from an image loss back through the w
 file: [`examples/straighten.rs`](https://github.com/PaoXi/burn-kornia/blob/main/examples/straighten.rs).*
 
 **[Try it in your browser](https://paoxi.github.io/burn-kornia/)**: tilt the card yourself and watch
-it straighten, on your own GPU. Needs WebGPU, for example a current Chrome.
+it straighten, on your own GPU. Needs WebGPU: a current Chrome, Edge or
+Safari, or Firefox on Windows or Apple silicon.
 
 The image operations and losses work on Burn tensors and have gradients, so you can put a warp or
 an SSIM loss inside a model and train through it, like

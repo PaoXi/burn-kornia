@@ -26,6 +26,10 @@ cargo test --release -- --ignored --nocapture
 runs the same code natively on 60 random tilts within the range of the page, and checks that each
 one ends up straight. It needs a GPU.
 
+The page has been run in Chrome on Linux and Android, and in Firefox 162 on Linux. Firefox does not
+turn WebGPU on by default there yet: set `dom.webgpu.enabled` and `gfx.webgpu.ignore-blocklist` to
+`true` in `about:config`.
+
 ## Files
 
 - `src/lib.rs`: the optimization.
