@@ -13,10 +13,11 @@ mod random_elastic;
 mod random_erasing;
 mod random_noise;
 mod random_perspective;
+mod random_resized_crop;
 mod rng;
 
 pub use color_jitter::{color_jitter, ColorJitterConfig, ColorJitterParams};
-pub use labels::{transform_bboxes, transform_keypoints, transform_mask, BBox};
+pub use labels::{transform_bboxes, transform_keypoints, transform_mask, AffineParams, BBox};
 pub use mix::{random_cutmix, random_mixup, CutMixParams, MixConfig, MixUpParams};
 pub use rand_augment::{rand_augment, AppliedAugment, RandAugmentConfig, RandAugmentResult};
 pub use random_affine::{random_affine, RandomAffineConfig, RandomAffineParams};
@@ -25,4 +26,7 @@ pub use random_erasing::{random_erasing, EraseRegion, RandomErasingConfig};
 pub use random_noise::{random_gaussian_noise, GaussianNoiseConfig};
 pub use random_perspective::{
     random_perspective, RandomPerspectiveConfig, RandomPerspectiveParams,
+};
+pub use random_resized_crop::{
+    random_resized_crop, RandomResizedCropConfig, RandomResizedCropParams,
 };

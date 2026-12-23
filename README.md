@@ -125,6 +125,7 @@ Images are `[N, C, H, W]` tensors of `f32`. The SSIM losses expect values in `[0
 |---|---|
 | `random_affine(image, config, seed)` | rotation, translation, scale, as in Kornia |
 | `random_perspective(image, config, seed)` | moves the four corners inwards, as in Kornia |
+| `random_resized_crop(image, out_hw, config, seed)` | random crop resized to a fixed size, as in Kornia |
 | `random_elastic_transform(image, options, seed)` | elastic deformation |
 | `color_jitter(image, config, seed)` | brightness, contrast, saturation, hue |
 | `random_erasing(image, config, seed)` | random rectangle fill |
@@ -132,7 +133,7 @@ Images are `[N, C, H, W]` tensors of `f32`. The SSIM losses expect values in `[0
 | `random_mixup(image, config, seed)` | blends pairs of images |
 | `random_cutmix(image, config, seed)` | pastes a rectangle from another image |
 | `rand_augment(image, config, seed)` | random sequence of affine, jitter and erasing, without a global magnitude |
-| `transform_bboxes`, `transform_keypoints`, `transform_mask` | apply the sampled affine to labels; not differentiable |
+| `transform_bboxes`, `transform_keypoints`, `transform_mask` | apply the sampled affine or crop to labels; not differentiable |
 
 Each image in a batch gets its own random parameters, returned as a `Vec` with one entry per
 image. Set `same_on_batch` in the config to share one draw. `rand_augment` applies the same
@@ -153,7 +154,7 @@ sequence of operations to the whole batch, with separate parameters for each ima
 the warps, `remap`, both resizes, `gaussian_blur2d`, `unsharp_mask`, `sobel`, `canny`,
 `rgb_to_gray`, `flip`, `rot90`, `psnr`, `ssim_map`, `total_variation`, `depth_smoothness_loss`,
 `get_perspective_transform`, the thin-plate splines, `depth_to_3d`, `warp_frame_depth`,
-`elastic_transform2d`, `random_affine` and `random_perspective`.
+`elastic_transform2d`, `random_affine`, `random_perspective` and `random_resized_crop`.
 
 Known differences, including functions that share a name but not a convention:
 
@@ -165,6 +166,7 @@ Known differences, including functions that share a name but not a convention:
 | `laplacian` | 4-neighbour kernel, not normalized | 8-neighbour kernel, normalized |
 | `remap` | one normalized `[N,H,W,2]` grid | separate x and y maps, in pixels |
 | `align_corners` in warps | `false` by default | `true` by default |
+| `align_corners` in `random_resized_crop` | always `false`, as in torchvision | `true` by default |
 | `warp_frame_depth` behind the camera | outside the image, filled by `padding` | projected as if in front, mirrored |
 | `color_jitter` | fixed order, no clamping | random order, clamped to `[0, 1]` |
 | `charbonnier` | `sqrt(d^2 + eps^2)` | `sqrt(d^2 + 1) - 1` |

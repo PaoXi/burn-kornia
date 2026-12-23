@@ -11,6 +11,7 @@ Every case stores its inputs, the reference output, and the gradients of
 """
 
 import json
+import math
 from pathlib import Path
 
 import kornia
@@ -399,6 +400,65 @@ case(
     ),
     {"image": IMAGE, "depth": DEPTH, "motion": MOTION, "camera": CAMERA},
 )
+
+
+def resized_crops(seed, count, height, width, scale, ratio):
+    """The crops that `random_resized_crop` samples, as (top, left, height, width)."""
+    mask, state = (1 << 64) - 1, seed
+
+    def bits(n):
+        nonlocal state
+        state = (state + 0x9E3779B97F4A7C15) & mask
+        z = ((state ^ (state >> 30)) * 0xBF58476D1CE4E5B9) & mask
+        z = ((z ^ (z >> 27)) * 0x94D049BB133111EB) & mask
+        return ((z ^ (z >> 31)) >> (64 - n)) / (1 << n)
+
+    crops = []
+    for _ in range(count):
+        for _ in range(10):
+            area = (scale[0] + (scale[1] - scale[0]) * bits(24)) * height * width
+            low, high = math.log(ratio[0]), math.log(ratio[1])
+            shape = math.exp(low + (high - low) * bits(24))
+            w, h = round(math.sqrt(area * shape)), round(math.sqrt(area / shape))
+            if 0 < w <= width and 0 < h <= height:
+                break
+        else:
+            raise ValueError("choose a seed without a fallback")
+        left, top = int(bits(53) * (width - w + 1)), int(bits(53) * (height - h + 1))
+        crops.append((top, left, h, w))
+    return crops
+
+
+for seed, hw, scale, ratio in (
+    (3, (7, 8), (0.08, 1.0), (3 / 4, 4 / 3)),
+    (8, (15, 13), (0.1, 0.4), (0.5, 2.0)),
+    (21, (1, 4), (0.3, 0.9), (0.4, 0.9)),
+):
+    crops = resized_crops(seed, 2, *IMAGE.shape[-2:], scale, ratio)
+
+    def random_resized_crop_ref(image, hw=hw, scale=scale, ratio=ratio, crops=crops):
+        aug = kornia.augmentation.RandomResizedCrop(hw, scale, ratio, align_corners=False)
+        params = aug.forward_parameters(image.shape)
+        params["src"] = torch.tensor(
+            [
+                [[x, y], [x + w - 1, y], [x + w - 1, y + h - 1], [x, y + h - 1]]
+                for y, x, h, w in crops
+            ],
+            dtype=params["src"].dtype,
+        )
+        return aug(image, params=params)
+
+    case(
+        "random_resized_crop",
+        "kornia.augmentation.RandomResizedCrop(align_corners=False)",
+        random_resized_crop_ref,
+        {"image": IMAGE},
+        seed=seed,
+        out_hw=hw,
+        scale=scale,
+        ratio=ratio,
+        crops=crops,
+    )
 
 out = Path(__file__).with_name("kornia.json")
 out.write_text(

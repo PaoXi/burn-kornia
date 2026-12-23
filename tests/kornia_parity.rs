@@ -8,10 +8,11 @@ mod common;
 use burn::tensor::Tensor;
 use burn_kornia::{
     canny, crop, depth_smoothness_loss, depth_to_3d, elastic_transform2d, flip, gaussian_blur2d,
-    get_perspective_transform, get_tps_transform, psnr, random_affine, random_perspective, remap,
-    resize, resize_antialiased, rgb_to_gray, rot90, sobel, ssim_map, total_variation, unsharp_mask,
-    warp_affine, warp_frame_depth, warp_image_tps, warp_perspective, CannyOptions, ElasticOptions,
-    FlipAxis, PaddingMode, RandomAffineConfig, RandomPerspectiveConfig, Reduction, WarpOptions,
+    get_perspective_transform, get_tps_transform, psnr, random_affine, random_perspective,
+    random_resized_crop, remap, resize, resize_antialiased, rgb_to_gray, rot90, sobel, ssim_map,
+    total_variation, unsharp_mask, warp_affine, warp_frame_depth, warp_image_tps, warp_perspective,
+    CannyOptions, ElasticOptions, FlipAxis, PaddingMode, RandomAffineConfig,
+    RandomPerspectiveConfig, RandomResizedCropConfig, Reduction, WarpOptions,
 };
 use common::{assert_close, autodiff_device, tensor3_on, tensor4_on, to_vec};
 use serde_json::Value;
@@ -309,6 +310,25 @@ fn random_perspective_matches_kornia() {
             ..Default::default()
         };
         random_perspective(image, config, p["seed"].as_u64().unwrap()).0
+    });
+}
+
+#[test]
+fn random_resized_crop_matches_kornia() {
+    check_image("random_resized_crop", |image, p| {
+        let range = |v: &Value| (v[0].as_f64().unwrap() as f32, v[1].as_f64().unwrap() as f32);
+        let config = RandomResizedCropConfig {
+            scale: range(&p["scale"]),
+            ratio: range(&p["ratio"]),
+            ..Default::default()
+        };
+        let seed = p["seed"].as_u64().unwrap();
+        let (out, crops) = random_resized_crop(image, usize_pair(&p["out_hw"]), config, seed);
+        for (crop, expected) in crops.iter().zip(p["crops"].as_array().unwrap()) {
+            let crop = [crop.top, crop.left, crop.height, crop.width];
+            assert_eq!(serde_json::json!(crop), *expected);
+        }
+        out
     });
 }
 

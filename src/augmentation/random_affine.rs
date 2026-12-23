@@ -1,5 +1,6 @@
 //! Seeded random affine augmentation.
 
+use crate::augmentation::labels::AffineParams;
 use crate::augmentation::rng::{sample_batch, Rng};
 use crate::ops::warp_affine;
 use crate::types::{Interpolation, PaddingMode, WarpOptions};
@@ -62,34 +63,22 @@ pub struct RandomAffineParams {
 
 impl RandomAffineParams {
     /// Inverse affine matrix mapping normalized input coordinates to normalized output
-    /// coordinates.
-    ///
-    /// For `M = [[a00, a01, a02], [a10, a11, a12]]` with `det = a00*a11 - a01*a10`,
-    /// the inverse linear part is `(1/det) * [[a11, -a01], [-a10, a00]]` and the inverse
-    /// translation is `-L_inv * [a02, a12]`.
+    /// coordinates. Same as [`AffineParams::inverse`].
     ///
     /// # Panics
     /// Panics if the linear part is singular (`|det| < 1e-12`).
     pub fn inverse(&self) -> [[f32; 3]; 2] {
-        let a00 = self.matrix[0][0];
-        let a01 = self.matrix[0][1];
-        let a02 = self.matrix[0][2];
-        let a10 = self.matrix[1][0];
-        let a11 = self.matrix[1][1];
-        let a12 = self.matrix[1][2];
-        let det = a00 * a11 - a01 * a10;
-        assert!(
-            det.abs() >= 1e-12,
-            "RandomAffineParams::inverse: singular affine matrix (det={det})"
-        );
-        let inv_det = 1.0 / det;
-        let i00 = a11 * inv_det;
-        let i01 = -a01 * inv_det;
-        let i10 = -a10 * inv_det;
-        let i11 = a00 * inv_det;
-        let i02 = -(i00 * a02 + i01 * a12);
-        let i12 = -(i10 * a02 + i11 * a12);
-        [[i00, i01, i02], [i10, i11, i12]]
+        AffineParams::inverse(self)
+    }
+}
+
+impl AffineParams for RandomAffineParams {
+    fn matrix(&self) -> [[f32; 3]; 2] {
+        self.matrix
+    }
+
+    fn align_corners(&self) -> bool {
+        self.align_corners
     }
 }
 
@@ -159,13 +148,13 @@ fn sampling_matrix(
 }
 
 /// Stack the warp matrices of a batch into an `[N, 2, 3]` tensor on `device`.
-pub(crate) fn matrix_batch(
-    params: &[RandomAffineParams],
+pub(crate) fn matrix_batch<P: AffineParams>(
+    params: &[P],
     device: &burn::tensor::Device,
 ) -> Tensor<3> {
     let data: Vec<f32> = params
         .iter()
-        .flat_map(|p| p.matrix.into_iter().flatten())
+        .flat_map(|p| p.matrix().into_iter().flatten())
         .collect();
     Tensor::from_data(TensorData::new(data, [params.len(), 2, 3]), device)
 }
