@@ -88,6 +88,8 @@ Images are `[N, C, H, W]` tensors of `f32`. The SSIM losses expect values in `[0
 | `get_perspective_transform(points_src, points_dst)` | homography from 4 point pairs `[N,4,2]`, gradients to the points |
 | `remap(image, grid [N,H,W,2], options)` | gradients to image and grid |
 | `get_tps_transform`, `warp_points_tps`, `warp_image_tps` | thin-plate spline from point pairs, gradients to the points |
+| `depth_to_3d(depth, camera)` | depth map to 3D points |
+| `warp_frame_depth(image, depth, motion, camera, padding)` | one camera view from another, gradients to image, depth, motion and camera |
 | `elastic_transform2d(image, noise, options)` | smooth non-rigid deformation, gradients to image and noise |
 | `resize(image, out_hw, options)` | clamps at the image edge |
 | `resize_antialiased(image, out_hw, options)` | blurs first where the image shrinks |
@@ -140,8 +142,8 @@ sequence of operations to the whole batch, with separate parameters for each ima
 `tests/kornia_parity.rs` checks outputs and gradients against PyTorch 2.16 and Kornia 0.9.2 for
 the warps, `remap`, both resizes, `gaussian_blur2d`, `unsharp_mask`, `sobel`, `canny`,
 `rgb_to_gray`, `flip`, `rot90`, `psnr`, `ssim_map`, `total_variation`, `depth_smoothness_loss`,
-`get_perspective_transform`, the thin-plate splines, `elastic_transform2d`, `random_affine` and
-`random_perspective`.
+`get_perspective_transform`, the thin-plate splines, `depth_to_3d`, `warp_frame_depth`,
+`elastic_transform2d`, `random_affine` and `random_perspective`.
 
 Known differences, including functions that share a name but not a convention:
 
@@ -153,6 +155,7 @@ Known differences, including functions that share a name but not a convention:
 | `laplacian` | 4-neighbour kernel, not normalized | 8-neighbour kernel, normalized |
 | `remap` | one normalized `[N,H,W,2]` grid | separate x and y maps, in pixels |
 | `align_corners` in warps | `false` by default | `true` by default |
+| `warp_frame_depth` behind the camera | outside the image, filled by `padding` | projected as if in front, mirrored |
 | `color_jitter` | fixed order, no clamping | random order, clamped to `[0, 1]` |
 | `charbonnier` | `sqrt(d^2 + eps^2)` | `sqrt(d^2 + 1) - 1` |
 | MixUp and CutMix weight | `lambda` is the share of the original image | MixUp returns the share of the partner; CutMix does too by default |

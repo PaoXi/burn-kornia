@@ -5,6 +5,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Added
+
+- `depth_to_3d` and `warp_frame_depth`: rebuild one camera view from another with a depth map.
+
 ## [0.2.0] - 2026-12-22
 
 ### Added

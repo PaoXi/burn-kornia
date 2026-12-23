@@ -373,6 +373,33 @@ for image, hw, align in (
         align_corners=align,
     )
 
+CAMERA = torch.tensor(
+    [
+        [[9.3, 0.0, 5.2], [0.0, 8.7, 3.9], [0.0, 0.0, 1.0]],
+        [[12.1, 0.0, 4.6], [0.0, 12.9, 4.3], [0.0, 0.0, 1.0]],
+    ]
+)
+DEPTH = 1.5 + 2.0 * torch.rand(2, 1, 9, 11)
+MOTION = torch.eye(4).repeat(2, 1, 1)
+MOTION[:, :3, :3] = kornia.geometry.conversions.axis_angle_to_rotation_matrix(
+    torch.tensor([[0.05, -0.11, 0.08], [-0.09, 0.06, -0.21]])
+)
+MOTION[:, :3, 3] = torch.tensor([[0.31, -0.17, 0.23], [-0.22, 0.13, -0.19]])
+case(
+    "depth_to_3d",
+    "kornia.geometry.depth.depth_to_3d",
+    lambda depth, camera: kornia.geometry.depth.depth_to_3d(depth, camera),
+    {"depth": DEPTH, "camera": CAMERA},
+)
+case(
+    "warp_frame_depth",
+    "kornia.geometry.depth.warp_frame_depth",
+    lambda image, depth, motion, camera: kornia.geometry.depth.warp_frame_depth(
+        image, depth, motion, camera
+    ),
+    {"image": IMAGE, "depth": DEPTH, "motion": MOTION, "camera": CAMERA},
+)
+
 out = Path(__file__).with_name("kornia.json")
 out.write_text(
     json.dumps(

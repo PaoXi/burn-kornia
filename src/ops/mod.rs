@@ -2,6 +2,7 @@
 
 mod canny;
 mod color;
+mod depth;
 mod elastic;
 pub(crate) mod filters;
 mod geometric;
@@ -13,6 +14,7 @@ mod warp;
 
 pub use canny::{canny, CannyOptions};
 pub use color::rgb_to_gray;
+pub use depth::{depth_to_3d, warp_frame_depth};
 pub use elastic::{elastic_transform2d, ElasticOptions};
 pub use filters::{gaussian_blur2d, laplacian, sobel, unsharp_mask};
 pub use geometric::{crop, flip, rot90};

@@ -7,11 +7,11 @@ mod common;
 
 use burn::tensor::Tensor;
 use burn_kornia::{
-    canny, crop, depth_smoothness_loss, elastic_transform2d, flip, gaussian_blur2d,
+    canny, crop, depth_smoothness_loss, depth_to_3d, elastic_transform2d, flip, gaussian_blur2d,
     get_perspective_transform, get_tps_transform, psnr, random_affine, random_perspective, remap,
     resize, resize_antialiased, rgb_to_gray, rot90, sobel, ssim_map, total_variation, unsharp_mask,
-    warp_affine, warp_image_tps, warp_perspective, CannyOptions, ElasticOptions, FlipAxis,
-    PaddingMode, RandomAffineConfig, RandomPerspectiveConfig, Reduction, WarpOptions,
+    warp_affine, warp_frame_depth, warp_image_tps, warp_perspective, CannyOptions, ElasticOptions,
+    FlipAxis, PaddingMode, RandomAffineConfig, RandomPerspectiveConfig, Reduction, WarpOptions,
 };
 use common::{assert_close, autodiff_device, tensor3_on, tensor4_on, to_vec};
 use serde_json::Value;
@@ -428,4 +428,52 @@ fn resize_antialiased_matches_kornia() {
         let options = WarpOptions::new().with_align_corners(align);
         resize_antialiased(image, usize_pair(&p["out_hw"]), options)
     });
+}
+
+/// The only case of an operation, by name.
+fn single_case(root: &Value, op: &str) -> Value {
+    let mut cases = root["cases"].as_array().unwrap().iter();
+    cases.find(|c| c["op"] == op).unwrap().clone()
+}
+
+/// Gradients of the output weighted with the weights of the case.
+fn weighted_backward(case: &Value, out: Tensor<4>) -> burn::tensor::Gradients {
+    let w = &case["weight"];
+    let weight = tensor4_on(&floats(w), shape(w), &autodiff_device());
+    (out * weight).sum().backward()
+}
+
+#[test]
+fn depth_to_3d_matches_kornia() {
+    let root: Value = serde_json::from_str(include_str!("fixtures/kornia.json")).unwrap();
+    let name = "depth_to_3d";
+    let case = &single_case(&root, name);
+    let (depth, camera) = (input4(case, "depth"), points(case, "camera"));
+    let out = depth_to_3d(depth.clone(), camera.clone());
+    check_forward(case, &out, name);
+    let grads = weighted_backward(case, out);
+    check_grad(case, "depth", to_vec(&depth.grad(&grads).unwrap()), name);
+    check_grad(case, "camera", to_vec(&camera.grad(&grads).unwrap()), name);
+}
+
+#[test]
+fn warp_frame_depth_matches_kornia() {
+    let root: Value = serde_json::from_str(include_str!("fixtures/kornia.json")).unwrap();
+    let name = "warp_frame_depth";
+    let case = &single_case(&root, name);
+    let (image, depth) = (input4(case, "image"), input4(case, "depth"));
+    let (motion, camera) = (points(case, "motion"), points(case, "camera"));
+    let out = warp_frame_depth(
+        image.clone(),
+        depth.clone(),
+        motion.clone(),
+        camera.clone(),
+        PaddingMode::Zeros,
+    );
+    check_forward(case, &out, name);
+    let grads = weighted_backward(case, out);
+    check_grad(case, "image", to_vec(&image.grad(&grads).unwrap()), name);
+    check_grad(case, "depth", to_vec(&depth.grad(&grads).unwrap()), name);
+    check_grad(case, "motion", to_vec(&motion.grad(&grads).unwrap()), name);
+    check_grad(case, "camera", to_vec(&camera.grad(&grads).unwrap()), name);
 }
