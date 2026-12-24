@@ -1,4 +1,4 @@
-//! Differentiable image filters: Gaussian blur, sharpening, Sobel and Laplacian.
+//! Differentiable image filters: Gaussian and bilateral blur, sharpening, Sobel and Laplacian.
 
 use crate::types::PaddingMode;
 use burn::tensor::module::conv2d;
@@ -76,6 +76,30 @@ fn assert_non_empty(name: &str, image: &Tensor<4>) {
     );
 }
 
+/// Validation shared by the filters with a Gaussian kernel.
+fn assert_gaussian(name: &str, (kh, kw): (usize, usize), sigma: (f32, f32)) {
+    assert!(
+        kh > 0 && kw > 0,
+        "{name}: kernel_size must be > 0, got ({kh}, {kw})"
+    );
+    assert!(
+        kh % 2 == 1 && kw % 2 == 1,
+        "{name}: kernel_size must be odd, got ({kh}, {kw})"
+    );
+    assert!(
+        sigma.0.is_finite() && sigma.1.is_finite(),
+        "{name}: sigma must be finite, got ({}, {})",
+        sigma.0,
+        sigma.1
+    );
+    assert!(
+        sigma.0 > 0.0 && sigma.1 > 0.0,
+        "{name}: sigma must be > 0, got ({}, {})",
+        sigma.0,
+        sigma.1
+    );
+}
+
 /// Apply a 2D Gaussian blur to each channel.
 ///
 /// The Gaussian kernel is the normalized outer product of two 1D Gaussian
@@ -111,27 +135,8 @@ pub fn gaussian_blur2d(
     sigma: (f32, f32),
     padding: PaddingMode,
 ) -> Tensor<4> {
+    assert_gaussian("gaussian_blur2d", kernel_size, sigma);
     let (kh, kw) = kernel_size;
-    assert!(
-        kh > 0 && kw > 0,
-        "gaussian_blur2d: kernel_size must be > 0, got ({kh}, {kw})"
-    );
-    assert!(
-        kh % 2 == 1 && kw % 2 == 1,
-        "gaussian_blur2d: kernel_size must be odd, got ({kh}, {kw})"
-    );
-    assert!(
-        sigma.0.is_finite() && sigma.1.is_finite(),
-        "gaussian_blur2d: sigma must be finite, got ({}, {})",
-        sigma.0,
-        sigma.1
-    );
-    assert!(
-        sigma.0 > 0.0 && sigma.1 > 0.0,
-        "gaussian_blur2d: sigma must be > 0, got ({}, {})",
-        sigma.0,
-        sigma.1
-    );
     let dims = image.dims();
     assert_non_empty("gaussian_blur2d", &image);
     let c = dims[1];
@@ -161,6 +166,91 @@ pub fn unsharp_mask(
     padding: PaddingMode,
 ) -> Tensor<4> {
     image.clone() * 2.0 - gaussian_blur2d(image, kernel_size, sigma, padding)
+}
+
+/// How [`bilateral_blur`] measures the difference between two colors.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum ColorDistance {
+    /// Sum of the absolute differences of the channels (the default, as in Kornia).
+    #[default]
+    L1,
+    /// Euclidean distance.
+    L2,
+}
+
+/// Blur an image but keep its edges sharp (bilateral filter).
+///
+/// Each pixel becomes a weighted average of its neighbours. The weight of a neighbour is that of
+/// [`gaussian_blur2d`] with `sigma_space`, multiplied by `exp(-d^2 / (2 * sigma_color^2))`, where
+/// `d` is the distance between its color and the color of the center pixel. A neighbour on the
+/// other side of an edge therefore counts little. All channels of a pixel share one weight.
+///
+/// The cost grows with `kh * kw`. So does the memory with autodiff, which keeps several
+/// intermediate images for every kernel position; without it, the memory does not depend on the
+/// kernel size.
+///
+/// # Arguments
+/// * `image` — `[N, C, H, W]` float tensor.
+/// * `kernel_size` — `(kh, kw)`, both odd and `> 0`.
+/// * `sigma_color` — finite and `> 0`, in the units of the image. Smaller values keep more edges.
+/// * `sigma_space` — `(sigma_h, sigma_w)` in pixels, both finite and `> 0`.
+/// * `padding` — as in [`gaussian_blur2d`]; Kornia's default is `Reflection`.
+/// * `distance` — how the channels are combined into `d`.
+///
+/// # Returns
+/// `[N, C, H, W]` blurred image; gradients flow to `image`, also through the weights.
+///
+/// # Panics
+/// Panics if `sigma_color` is not finite or not `> 0`, or under the conditions of
+/// [`gaussian_blur2d`].
+pub fn bilateral_blur(
+    image: Tensor<4>,
+    kernel_size: (usize, usize),
+    sigma_color: f32,
+    sigma_space: (f32, f32),
+    padding: PaddingMode,
+    distance: ColorDistance,
+) -> Tensor<4> {
+    assert_gaussian("bilateral_blur", kernel_size, sigma_space);
+    assert!(
+        sigma_color.is_finite() && sigma_color > 0.0,
+        "bilateral_blur: sigma_color must be finite and > 0, got {sigma_color}"
+    );
+    assert_non_empty("bilateral_blur", &image);
+    let (kh, kw) = kernel_size;
+    let [_, _, h, w] = image.dims();
+    let (pad_h, pad_w) = (kh / 2, kw / 2);
+    let padded = image
+        .clone()
+        .pad([(pad_h, pad_h), (pad_w, pad_w)], padding.to_burn_pad_mode());
+    let (space_h, space_w) = (
+        gaussian_1d(kh, sigma_space.0),
+        gaussian_1d(kw, sigma_space.1),
+    );
+
+    // The center pixel has a color distance of 0.
+    let center = space_h[pad_h] * space_w[pad_w];
+    let mut sum = image.clone() * center;
+    let mut total = image.clone().slice_dim(1, 0..1).zeros_like() + center;
+    for (dy, dx) in (0..kh).flat_map(|dy| (0..kw).map(move |dx| (dy, dx))) {
+        if (dy, dx) == (pad_h, pad_w) {
+            continue;
+        }
+        let neighbour = padded
+            .clone()
+            .slice_dim(2, dy..dy + h)
+            .slice_dim(3, dx..dx + w);
+        let difference = neighbour.clone() - image.clone();
+        let squared = match distance {
+            ColorDistance::L1 => difference.abs().sum_dim(1).square(),
+            ColorDistance::L2 => difference.square().sum_dim(1),
+        };
+        let color = (squared * (-0.5 / (sigma_color * sigma_color))).exp();
+        let weight = color * (space_h[dy] * space_w[dx]);
+        sum = sum + neighbour * weight.clone();
+        total = total + weight;
+    }
+    sum / total
 }
 
 /// Apply a 3x3 Sobel filter with edge-replicating (`Border`) padding.

@@ -7,12 +7,12 @@ mod common;
 
 use burn::tensor::Tensor;
 use burn_kornia::{
-    canny, crop, depth_smoothness_loss, depth_to_3d, elastic_transform2d, flip, gaussian_blur2d,
-    get_perspective_transform, get_tps_transform, psnr, random_affine, random_perspective,
-    random_resized_crop, remap, resize, resize_antialiased, rgb_to_gray, rot90, sobel, ssim_map,
-    total_variation, unsharp_mask, warp_affine, warp_frame_depth, warp_image_tps, warp_perspective,
-    CannyOptions, ElasticOptions, FlipAxis, PaddingMode, RandomAffineConfig,
-    RandomPerspectiveConfig, RandomResizedCropConfig, Reduction, WarpOptions,
+    bilateral_blur, canny, crop, depth_smoothness_loss, depth_to_3d, elastic_transform2d, flip,
+    gaussian_blur2d, get_perspective_transform, get_tps_transform, psnr, random_affine,
+    random_perspective, random_resized_crop, remap, resize, resize_antialiased, rgb_to_gray, rot90,
+    sobel, ssim_map, total_variation, unsharp_mask, warp_affine, warp_frame_depth, warp_image_tps,
+    warp_perspective, CannyOptions, ColorDistance, ElasticOptions, FlipAxis, PaddingMode,
+    RandomAffineConfig, RandomPerspectiveConfig, RandomResizedCropConfig, Reduction, WarpOptions,
 };
 use common::{assert_close, autodiff_device, tensor3_on, tensor4_on, to_vec};
 use serde_json::Value;
@@ -496,4 +496,23 @@ fn warp_frame_depth_matches_kornia() {
     check_grad(case, "depth", to_vec(&depth.grad(&grads).unwrap()), name);
     check_grad(case, "motion", to_vec(&motion.grad(&grads).unwrap()), name);
     check_grad(case, "camera", to_vec(&camera.grad(&grads).unwrap()), name);
+}
+
+#[test]
+fn bilateral_blur_matches_kornia() {
+    check_image("bilateral_blur", |image, p| {
+        let float = |v: &Value| v.as_f64().unwrap() as f32;
+        let distance = match p["distance"].as_str().unwrap() {
+            "l1" => ColorDistance::L1,
+            _ => ColorDistance::L2,
+        };
+        bilateral_blur(
+            image,
+            usize_pair(&p["kernel_size"]),
+            float(&p["sigma_color"]),
+            (float(&p["sigma_space"][0]), float(&p["sigma_space"][1])),
+            padding(p),
+            distance,
+        )
+    });
 }

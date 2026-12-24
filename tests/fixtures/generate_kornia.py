@@ -460,6 +460,25 @@ for seed, hw, scale, ratio in (
         crops=crops,
     )
 
+for border, padding, distance, kernel, sigma_color, sigma_space in (
+    ("reflect", "reflection", "l1", (5, 3), 0.4, (1.1, 0.7)),
+    ("replicate", "border", "l2", (3, 5), 0.3, (0.9, 1.6)),
+    ("constant", "zeros", "l2", (3, 3), 0.15, (1.5, 1.5)),
+):
+    case(
+        "bilateral_blur",
+        "kornia.filters.bilateral_blur",
+        lambda image, args=(kernel, sigma_color, sigma_space, border, distance): (
+            kornia.filters.bilateral_blur(image, *args)
+        ),
+        {"image": IMAGE},
+        kernel_size=kernel,
+        sigma_color=sigma_color,
+        sigma_space=sigma_space,
+        padding=padding,
+        distance=distance,
+    )
+
 out = Path(__file__).with_name("kornia.json")
 out.write_text(
     json.dumps(

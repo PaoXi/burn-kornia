@@ -5,6 +5,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Added
+
+- `bilateral_blur`: smooths an image but keeps its edges sharp.
+
 ## [0.3.0] - 2026-12-23
 
 ### Added

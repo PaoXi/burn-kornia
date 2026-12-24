@@ -16,7 +16,7 @@ pub use canny::{canny, canny_async, CannyOptions};
 pub use color::rgb_to_gray;
 pub use depth::{depth_to_3d, warp_frame_depth};
 pub use elastic::{elastic_transform2d, ElasticOptions};
-pub use filters::{gaussian_blur2d, laplacian, sobel, unsharp_mask};
+pub use filters::{bilateral_blur, gaussian_blur2d, laplacian, sobel, unsharp_mask, ColorDistance};
 pub use geometric::{crop, flip, rot90};
 pub use homography::get_perspective_transform;
 pub(crate) use homography::host_perspective_transform;
