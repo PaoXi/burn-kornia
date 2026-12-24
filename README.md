@@ -103,6 +103,7 @@ Images are `[N, C, H, W]` tensors of `f32`. The SSIM losses expect values in `[0
 | `elastic_transform2d(image, noise, options)` | smooth non-rigid deformation, gradients to image and noise |
 | `resize(image, out_hw, options)` | clamps at the image edge |
 | `resize_antialiased(image, out_hw, options)` | blurs first where the image shrinks |
+| `pyrdown(image)`, `build_pyramid(image, levels)` | Gaussian pyramid: half the size, or a list of sizes |
 | `crop`, `flip`, `rot90` | |
 | `gaussian_blur2d(image, kernel_size, sigma, padding)` | odd kernel sizes |
 | `bilateral_blur(image, kernel_size, sigma_color, sigma_space, padding, distance)` | smooths but keeps edges sharp |
@@ -152,10 +153,11 @@ sequence of operations to the whole batch, with separate parameters for each ima
 ## How it compares with Kornia
 
 `tests/kornia_parity.rs` checks outputs and gradients against PyTorch 2.16 and Kornia 0.9.2 for the
-warps, `remap`, both resizes, `gaussian_blur2d`, `bilateral_blur`, `unsharp_mask`, `sobel`, `canny`,
-`rgb_to_gray`, `flip`, `rot90`, `psnr`, `ssim_map`, `total_variation`, `depth_smoothness_loss`,
-`get_perspective_transform`, the thin-plate splines, `depth_to_3d`, `warp_frame_depth`,
-`elastic_transform2d`, `random_affine`, `random_perspective` and `random_resized_crop`.
+warps, `remap`, both resizes, `pyrdown`, `build_pyramid`, `gaussian_blur2d`, `bilateral_blur`,
+`unsharp_mask`, `sobel`, `canny`, `rgb_to_gray`, `flip`, `rot90`, `psnr`, `ssim_map`,
+`total_variation`, `depth_smoothness_loss`, `get_perspective_transform`, the thin-plate splines,
+`depth_to_3d`, `warp_frame_depth`, `elastic_transform2d`, `random_affine`, `random_perspective` and
+`random_resized_crop`.
 
 Known differences, including functions that share a name but not a convention:
 
@@ -259,13 +261,14 @@ differences](#how-it-compares-with-kornia) above.
 **About how I test it**
 
 I compare outputs and gradients with PyTorch 2.16 and Kornia 0.9.2 for the warps, `remap`, both
-resizes, `gaussian_blur2d`, `bilateral_blur`, `unsharp_mask`, `sobel`, `canny`, `rgb_to_gray`,
-`flip`, `rot90`, `psnr`, `ssim_map`, `total_variation`, `depth_smoothness_loss`, homographies,
-thin-plate splines, elastic deformation, `depth_to_3d`, `warp_frame_depth`, `random_affine`,
-`random_perspective` and `random_resized_crop`. The reference values and the script that generates
-them are in the repository. `ms_ssim`, `laplacian`, `charbonnier` and the other augmentations have
-no direct Kornia comparison. I test them against independent reference code and finite differences.
-CI runs on CPU. I also run all the tests on WGPU and CUDA, on an RTX 2080 Ti.
+resizes, `pyrdown`, `build_pyramid`, `gaussian_blur2d`, `bilateral_blur`, `unsharp_mask`, `sobel`,
+`canny`, `rgb_to_gray`, `flip`, `rot90`, `psnr`, `ssim_map`, `total_variation`,
+`depth_smoothness_loss`, homographies, thin-plate splines, elastic deformation, `depth_to_3d`,
+`warp_frame_depth`, `random_affine`, `random_perspective` and `random_resized_crop`. The reference
+values and the script that generates them are in the repository. `ms_ssim`, `laplacian`,
+`charbonnier` and the other augmentations have no direct Kornia comparison. I test them against
+independent reference code and finite differences. CI runs on CPU. I also run all the tests on WGPU
+and CUDA, on an RTX 2080 Ti.
 
 **About how fast it is on my machine**
 

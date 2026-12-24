@@ -49,9 +49,21 @@ impl GaussianFilter {
         channels: usize,
         device: &Device,
     ) -> Self {
+        let (vertical, horizontal) = (gaussian_1d(kh, sigma.0), gaussian_1d(kw, sigma.1));
+        Self::from_weights(&vertical, &horizontal, channels, device)
+    }
+
+    /// Use the same one-dimensional weights for every channel.
+    pub(crate) fn from_weights(
+        vertical: &[f32],
+        horizontal: &[f32],
+        channels: usize,
+        device: &Device,
+    ) -> Self {
+        let (kh, kw) = (vertical.len(), horizontal.len());
         Self {
-            vertical: depthwise_weight(&gaussian_1d(kh, sigma.0), kh, 1, channels, device),
-            horizontal: depthwise_weight(&gaussian_1d(kw, sigma.1), 1, kw, channels, device),
+            vertical: depthwise_weight(vertical, kh, 1, channels, device),
+            horizontal: depthwise_weight(horizontal, 1, kw, channels, device),
         }
     }
 

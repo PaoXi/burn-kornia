@@ -7,12 +7,13 @@ mod common;
 
 use burn::tensor::Tensor;
 use burn_kornia::{
-    bilateral_blur, canny, crop, depth_smoothness_loss, depth_to_3d, elastic_transform2d, flip,
-    gaussian_blur2d, get_perspective_transform, get_tps_transform, psnr, random_affine,
-    random_perspective, random_resized_crop, remap, resize, resize_antialiased, rgb_to_gray, rot90,
-    sobel, ssim_map, total_variation, unsharp_mask, warp_affine, warp_frame_depth, warp_image_tps,
-    warp_perspective, CannyOptions, ColorDistance, ElasticOptions, FlipAxis, PaddingMode,
-    RandomAffineConfig, RandomPerspectiveConfig, RandomResizedCropConfig, Reduction, WarpOptions,
+    bilateral_blur, build_pyramid, canny, crop, depth_smoothness_loss, depth_to_3d,
+    elastic_transform2d, flip, gaussian_blur2d, get_perspective_transform, get_tps_transform, psnr,
+    pyrdown, random_affine, random_perspective, random_resized_crop, remap, resize,
+    resize_antialiased, rgb_to_gray, rot90, sobel, ssim_map, total_variation, unsharp_mask,
+    warp_affine, warp_frame_depth, warp_image_tps, warp_perspective, CannyOptions, ColorDistance,
+    ElasticOptions, FlipAxis, PaddingMode, RandomAffineConfig, RandomPerspectiveConfig,
+    RandomResizedCropConfig, Reduction, WarpOptions,
 };
 use common::{assert_close, autodiff_device, tensor3_on, tensor4_on, to_vec};
 use serde_json::Value;
@@ -514,5 +515,14 @@ fn bilateral_blur_matches_kornia() {
             padding(p),
             distance,
         )
+    });
+}
+
+#[test]
+fn pyramids_match_kornia() {
+    check_image("pyrdown", |image, _| pyrdown(image));
+    check_image("build_pyramid", |image, p| {
+        let levels = p["levels"].as_u64().unwrap() as usize;
+        build_pyramid(image, levels).pop().unwrap()
     });
 }

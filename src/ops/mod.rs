@@ -8,6 +8,7 @@ pub(crate) mod filters;
 mod geometric;
 pub(crate) mod grid;
 mod homography;
+mod pyramid;
 mod resize;
 mod tps;
 mod warp;
@@ -20,6 +21,7 @@ pub use filters::{bilateral_blur, gaussian_blur2d, laplacian, sobel, unsharp_mas
 pub use geometric::{crop, flip, rot90};
 pub use homography::get_perspective_transform;
 pub(crate) use homography::host_perspective_transform;
+pub use pyramid::{build_pyramid, pyrdown};
 pub use resize::{resize, resize_antialiased};
 pub use tps::{get_tps_transform, get_tps_transform_async, warp_image_tps, warp_points_tps};
 pub use warp::{remap, warp_affine, warp_perspective};

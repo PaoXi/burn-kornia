@@ -20,9 +20,9 @@ pub use losses::{
     total_variation, PhotometricLossConfig, Reduction,
 };
 pub use ops::{
-    bilateral_blur, canny, canny_async, crop, depth_to_3d, elastic_transform2d, flip,
-    gaussian_blur2d, get_perspective_transform, get_tps_transform, get_tps_transform_async,
-    laplacian, remap, resize, resize_antialiased, rgb_to_gray, rot90, sobel, unsharp_mask,
+    bilateral_blur, build_pyramid, canny, canny_async, crop, depth_to_3d, elastic_transform2d,
+    flip, gaussian_blur2d, get_perspective_transform, get_tps_transform, get_tps_transform_async,
+    laplacian, pyrdown, remap, resize, resize_antialiased, rgb_to_gray, rot90, sobel, unsharp_mask,
     warp_affine, warp_frame_depth, warp_image_tps, warp_perspective, warp_points_tps, CannyOptions,
     ColorDistance, ElasticOptions,
 };

@@ -479,6 +479,29 @@ for border, padding, distance, kernel, sigma_color, sigma_space in (
         distance=distance,
     )
 
+for image in (IMAGE, LARGE[:, :, :8, :2], LARGE[:, :, :3, :5]):
+    case(
+        "pyrdown",
+        "kornia.geometry.transform.pyrdown",
+        kornia.geometry.transform.pyrdown,
+        {"image": image},
+    )
+
+
+def last_level(image, levels):
+    return kornia.geometry.transform.build_pyramid(image, levels)[-1]
+
+
+# 21x26 -> 10x13 -> 5x6 -> 2x3 -> 1x1
+for levels in (1, 3, 5):
+    case(
+        "build_pyramid",
+        "kornia.geometry.transform.build_pyramid, last level",
+        lambda image, levels=levels: last_level(image, levels),
+        {"image": LARGE},
+        levels=levels,
+    )
+
 out = Path(__file__).with_name("kornia.json")
 out.write_text(
     json.dumps(
