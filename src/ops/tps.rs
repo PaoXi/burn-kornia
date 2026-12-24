@@ -199,6 +199,36 @@ fn solve(a: Tensor<3>, b: Tensor<3>, values: TensorData) -> (Tensor<3>, Tensor<3
     )
 }
 
+/// Like [`get_tps_transform`], for one set of points on the host. Returns the kernel weights, then
+/// the 3 rows of affine weights, all as `(x, y)` pairs.
+pub(crate) fn host_tps_transform(points_src: &[[f32; 2]], points_dst: &[[f32; 2]]) -> Vec<f32> {
+    let k = points_src.len();
+    let size = k + 3;
+    let mut system = vec![0.0; size * size];
+    for (i, a) in points_src.iter().map(|p| p.map(f64::from)).enumerate() {
+        for (j, b) in points_src.iter().map(|p| p.map(f64::from)).enumerate() {
+            let squared = (a[0] - b[0]).powi(2) + (a[1] - b[1]).powi(2);
+            if squared > 0.0 {
+                system[i * size + j] = squared * squared.ln() * 0.5;
+            }
+        }
+        for (j, v) in [1.0, a[0], a[1]].into_iter().enumerate() {
+            system[i * size + k + j] = v;
+            system[(k + j) * size + i] = v;
+        }
+    }
+    let inverse = invert(&system, size);
+    // The last 3 rows of the right-hand side are 0.
+    let weight = |row: &[f64], axis: usize| -> f64 {
+        let target = points_dst.iter().map(|p| p[axis] as f64);
+        row.iter().zip(target).map(|(a, b)| a * b).sum()
+    };
+    inverse
+        .chunks(size)
+        .flat_map(|row| [weight(row, 0) as f32, weight(row, 1) as f32])
+        .collect()
+}
+
 /// Invert a symmetric row-major matrix by Gauss-Jordan elimination with partial pivoting.
 fn invert(matrix: &[f64], n: usize) -> Vec<f64> {
     // In pixel coordinates the kernel block is many orders of magnitude larger than the affine

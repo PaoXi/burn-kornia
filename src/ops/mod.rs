@@ -23,5 +23,6 @@ pub use homography::get_perspective_transform;
 pub(crate) use homography::host_perspective_transform;
 pub use pyramid::{build_pyramid, pyrdown};
 pub use resize::{resize, resize_antialiased};
+pub(crate) use tps::host_tps_transform;
 pub use tps::{get_tps_transform, get_tps_transform_async, warp_image_tps, warp_points_tps};
 pub use warp::{remap, warp_affine, warp_perspective};

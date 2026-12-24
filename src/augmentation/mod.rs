@@ -14,6 +14,7 @@ mod random_erasing;
 mod random_noise;
 mod random_perspective;
 mod random_resized_crop;
+mod random_thin_plate_spline;
 mod rng;
 
 pub use color_jitter::{color_jitter, ColorJitterConfig, ColorJitterParams};
@@ -29,4 +30,7 @@ pub use random_perspective::{
 };
 pub use random_resized_crop::{
     random_resized_crop, RandomResizedCropConfig, RandomResizedCropParams,
+};
+pub use random_thin_plate_spline::{
+    random_thin_plate_spline, RandomThinPlateSplineConfig, RandomThinPlateSplineParams,
 };

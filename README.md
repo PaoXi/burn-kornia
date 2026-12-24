@@ -128,6 +128,7 @@ Images are `[N, C, H, W]` tensors of `f32`. The SSIM losses expect values in `[0
 | `random_affine(image, config, seed)` | rotation, translation, scale, as in Kornia |
 | `random_perspective(image, config, seed)` | moves the four corners inwards, as in Kornia |
 | `random_resized_crop(image, out_hw, config, seed)` | random crop resized to a fixed size, as in Kornia |
+| `random_thin_plate_spline(image, config, seed)` | smooth deformation from five moved points, as in Kornia |
 | `random_elastic_transform(image, options, seed)` | elastic deformation |
 | `color_jitter(image, config, seed)` | brightness, contrast, saturation, hue |
 | `random_erasing(image, config, seed)` | random rectangle fill |
@@ -156,8 +157,8 @@ sequence of operations to the whole batch, with separate parameters for each ima
 warps, `remap`, both resizes, `pyrdown`, `build_pyramid`, `gaussian_blur2d`, `bilateral_blur`,
 `unsharp_mask`, `sobel`, `canny`, `rgb_to_gray`, `flip`, `rot90`, `psnr`, `ssim_map`,
 `total_variation`, `depth_smoothness_loss`, `get_perspective_transform`, the thin-plate splines,
-`depth_to_3d`, `warp_frame_depth`, `elastic_transform2d`, `random_affine`, `random_perspective` and
-`random_resized_crop`.
+`depth_to_3d`, `warp_frame_depth`, `elastic_transform2d`, `random_affine`, `random_perspective`,
+`random_resized_crop` and `random_thin_plate_spline`.
 
 Known differences, including functions that share a name but not a convention:
 
@@ -170,6 +171,7 @@ Known differences, including functions that share a name but not a convention:
 | `remap` | one normalized `[N,H,W,2]` grid | separate x and y maps, in pixels |
 | `align_corners` in warps | `false` by default | `true` by default |
 | `align_corners` in `random_resized_crop` | always `false`, as in torchvision | `true` by default |
+| `scale` in `random_thin_plate_spline` | at most 0.5 | no limit |
 | `warp_frame_depth` behind the camera | outside the image, filled by `padding` | projected as if in front, mirrored |
 | `color_jitter` | fixed order, no clamping | random order, clamped to `[0, 1]` |
 | `charbonnier` | `sqrt(d^2 + eps^2)` | `sqrt(d^2 + 1) - 1` |
@@ -264,11 +266,11 @@ I compare outputs and gradients with PyTorch 2.16 and Kornia 0.9.2 for the warps
 resizes, `pyrdown`, `build_pyramid`, `gaussian_blur2d`, `bilateral_blur`, `unsharp_mask`, `sobel`,
 `canny`, `rgb_to_gray`, `flip`, `rot90`, `psnr`, `ssim_map`, `total_variation`,
 `depth_smoothness_loss`, homographies, thin-plate splines, elastic deformation, `depth_to_3d`,
-`warp_frame_depth`, `random_affine`, `random_perspective` and `random_resized_crop`. The reference
-values and the script that generates them are in the repository. `ms_ssim`, `laplacian`,
-`charbonnier` and the other augmentations have no direct Kornia comparison. I test them against
-independent reference code and finite differences. CI runs on CPU. I also run all the tests on WGPU
-and CUDA, on an RTX 2080 Ti.
+`warp_frame_depth`, `random_affine`, `random_perspective`, `random_resized_crop` and
+`random_thin_plate_spline`. The reference values and the script that generates them are in the
+repository. `ms_ssim`, `laplacian`, `charbonnier` and the other augmentations have no direct Kornia
+comparison. I test them against independent reference code and finite differences. CI runs on CPU. I
+also run all the tests on WGPU and CUDA, on an RTX 2080 Ti.
 
 **About how fast it is on my machine**
 

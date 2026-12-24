@@ -402,8 +402,8 @@ case(
 )
 
 
-def resized_crops(seed, count, height, width, scale, ratio):
-    """The crops that `random_resized_crop` samples, as (top, left, height, width)."""
+def split_mix(seed):
+    """The generator of the crate: a function that returns a uniform value with n random bits."""
     mask, state = (1 << 64) - 1, seed
 
     def bits(n):
@@ -413,6 +413,12 @@ def resized_crops(seed, count, height, width, scale, ratio):
         z = ((z ^ (z >> 27)) * 0x94D049BB133111EB) & mask
         return ((z ^ (z >> 31)) >> (64 - n)) / (1 << n)
 
+    return bits
+
+
+def resized_crops(seed, count, height, width, scale, ratio):
+    """The crops that `random_resized_crop` samples, as (top, left, height, width)."""
+    bits = split_mix(seed)
     crops = []
     for _ in range(count):
         for _ in range(10):
@@ -500,6 +506,27 @@ for levels in (1, 3, 5):
         lambda image, levels=levels: last_level(image, levels),
         {"image": LARGE},
         levels=levels,
+    )
+
+for seed, scale, padding, align in ((5, 0.2, "zeros", False), (12, 0.45, "border", True)):
+    bits = split_mix(seed)
+    offsets = [[[scale * (2 * bits(24) - 1) for _ in "xy"] for _ in range(5)] for _ in range(2)]
+
+    def random_tps_ref(image, scale=scale, padding=padding, align=align, offsets=offsets):
+        aug = kornia.augmentation.RandomThinPlateSpline(scale, align, padding, p=1.0)
+        params = aug.forward_parameters(image.shape)
+        params["dst"] = params["src"] + torch.tensor(offsets)
+        return aug(image, params=params)
+
+    case(
+        "random_thin_plate_spline",
+        "kornia.augmentation.RandomThinPlateSpline",
+        random_tps_ref,
+        {"image": IMAGE},
+        seed=seed,
+        scale=scale,
+        padding=padding,
+        align_corners=align,
     )
 
 out = Path(__file__).with_name("kornia.json")

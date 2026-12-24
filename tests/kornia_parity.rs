@@ -9,11 +9,12 @@ use burn::tensor::Tensor;
 use burn_kornia::{
     bilateral_blur, build_pyramid, canny, crop, depth_smoothness_loss, depth_to_3d,
     elastic_transform2d, flip, gaussian_blur2d, get_perspective_transform, get_tps_transform, psnr,
-    pyrdown, random_affine, random_perspective, random_resized_crop, remap, resize,
-    resize_antialiased, rgb_to_gray, rot90, sobel, ssim_map, total_variation, unsharp_mask,
-    warp_affine, warp_frame_depth, warp_image_tps, warp_perspective, CannyOptions, ColorDistance,
-    ElasticOptions, FlipAxis, PaddingMode, RandomAffineConfig, RandomPerspectiveConfig,
-    RandomResizedCropConfig, Reduction, WarpOptions,
+    pyrdown, random_affine, random_perspective, random_resized_crop, random_thin_plate_spline,
+    remap, resize, resize_antialiased, rgb_to_gray, rot90, sobel, ssim_map, total_variation,
+    unsharp_mask, warp_affine, warp_frame_depth, warp_image_tps, warp_perspective, CannyOptions,
+    ColorDistance, ElasticOptions, FlipAxis, PaddingMode, RandomAffineConfig,
+    RandomPerspectiveConfig, RandomResizedCropConfig, RandomThinPlateSplineConfig, Reduction,
+    WarpOptions,
 };
 use common::{assert_close, autodiff_device, tensor3_on, tensor4_on, to_vec};
 use serde_json::Value;
@@ -524,5 +525,18 @@ fn pyramids_match_kornia() {
     check_image("build_pyramid", |image, p| {
         let levels = p["levels"].as_u64().unwrap() as usize;
         build_pyramid(image, levels).pop().unwrap()
+    });
+}
+
+#[test]
+fn random_thin_plate_spline_matches_kornia() {
+    check_image("random_thin_plate_spline", |image, p| {
+        let config = RandomThinPlateSplineConfig {
+            scale: p["scale"].as_f64().unwrap() as f32,
+            padding: padding(p),
+            align_corners: p["align_corners"].as_bool().unwrap(),
+            ..Default::default()
+        };
+        random_thin_plate_spline(image, config, p["seed"].as_u64().unwrap()).0
     });
 }
