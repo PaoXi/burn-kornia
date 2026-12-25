@@ -8,13 +8,14 @@ mod types;
 
 pub use augmentation::{
     color_jitter, rand_augment, random_affine, random_cutmix, random_elastic_transform,
-    random_erasing, random_gaussian_noise, random_mixup, random_perspective, random_resized_crop,
-    random_thin_plate_spline, transform_bboxes, transform_keypoints, transform_mask, AffineParams,
-    AppliedAugment, BBox, ColorJitterConfig, ColorJitterParams, CutMixParams, EraseRegion,
-    GaussianNoiseConfig, MixConfig, MixUpParams, RandAugmentConfig, RandAugmentResult,
-    RandomAffineConfig, RandomAffineParams, RandomErasingConfig, RandomPerspectiveConfig,
-    RandomPerspectiveParams, RandomResizedCropConfig, RandomResizedCropParams,
-    RandomThinPlateSplineConfig, RandomThinPlateSplineParams,
+    random_erasing, random_gaussian_blur, random_gaussian_noise, random_mixup, random_perspective,
+    random_resized_crop, random_thin_plate_spline, transform_bboxes, transform_keypoints,
+    transform_mask, AffineParams, AppliedAugment, BBox, ColorJitterConfig, ColorJitterParams,
+    CutMixParams, EraseRegion, GaussianNoiseConfig, MixConfig, MixUpParams, RandAugmentConfig,
+    RandAugmentResult, RandomAffineConfig, RandomAffineParams, RandomErasingConfig,
+    RandomGaussianBlurConfig, RandomPerspectiveConfig, RandomPerspectiveParams,
+    RandomResizedCropConfig, RandomResizedCropParams, RandomThinPlateSplineConfig,
+    RandomThinPlateSplineParams,
 };
 pub use losses::{
     charbonnier, depth_smoothness_loss, ms_ssim, photometric_loss, psnr, ssim, ssim_map,

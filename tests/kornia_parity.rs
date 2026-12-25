@@ -9,12 +9,12 @@ use burn::tensor::Tensor;
 use burn_kornia::{
     bilateral_blur, build_pyramid, canny, crop, depth_smoothness_loss, depth_to_3d,
     elastic_transform2d, flip, gaussian_blur2d, get_perspective_transform, get_tps_transform, psnr,
-    pyrdown, random_affine, random_perspective, random_resized_crop, random_thin_plate_spline,
-    remap, resize, resize_antialiased, rgb_to_gray, rot90, sobel, ssim_map, total_variation,
-    unsharp_mask, warp_affine, warp_frame_depth, warp_image_tps, warp_perspective, CannyOptions,
-    ColorDistance, ElasticOptions, FlipAxis, PaddingMode, RandomAffineConfig,
-    RandomPerspectiveConfig, RandomResizedCropConfig, RandomThinPlateSplineConfig, Reduction,
-    WarpOptions,
+    pyrdown, random_affine, random_gaussian_blur, random_perspective, random_resized_crop,
+    random_thin_plate_spline, remap, resize, resize_antialiased, rgb_to_gray, rot90, sobel,
+    ssim_map, total_variation, unsharp_mask, warp_affine, warp_frame_depth, warp_image_tps,
+    warp_perspective, CannyOptions, ColorDistance, ElasticOptions, FlipAxis, PaddingMode,
+    RandomAffineConfig, RandomGaussianBlurConfig, RandomPerspectiveConfig, RandomResizedCropConfig,
+    RandomThinPlateSplineConfig, Reduction, WarpOptions,
 };
 use common::{assert_close, autodiff_device, tensor3_on, tensor4_on, to_vec};
 use serde_json::Value;
@@ -538,5 +538,20 @@ fn random_thin_plate_spline_matches_kornia() {
             ..Default::default()
         };
         random_thin_plate_spline(image, config, p["seed"].as_u64().unwrap()).0
+    });
+}
+
+#[test]
+fn random_gaussian_blur_matches_kornia() {
+    check_image("random_gaussian_blur", |image, p| {
+        let sigma = |i: usize| p["sigma"][i].as_f64().unwrap() as f32;
+        let config = RandomGaussianBlurConfig {
+            p: 1.0,
+            kernel_size: usize_pair(&p["kernel_size"]),
+            sigma: (sigma(0), sigma(1)),
+            padding: padding(p),
+            same_on_batch: false,
+        };
+        random_gaussian_blur(image, config, p["seed"].as_u64().unwrap()).0
     });
 }

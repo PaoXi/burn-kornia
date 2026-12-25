@@ -89,7 +89,7 @@ fn assert_non_empty(name: &str, image: &Tensor<4>) {
 }
 
 /// Validation shared by the filters with a Gaussian kernel.
-fn assert_gaussian(name: &str, (kh, kw): (usize, usize), sigma: (f32, f32)) {
+pub(crate) fn assert_gaussian(name: &str, (kh, kw): (usize, usize), sigma: (f32, f32)) {
     assert!(
         kh > 0 && kw > 0,
         "{name}: kernel_size must be > 0, got ({kh}, {kw})"
@@ -156,6 +156,37 @@ pub fn gaussian_blur2d(
     let filter = GaussianFilter::new(kernel_size, sigma, c, &image.device());
     let (pad_h, pad_w) = (kh / 2, kw / 2);
     filter.apply(image.pad([(pad_h, pad_h), (pad_w, pad_w)], padding.to_burn_pad_mode()))
+}
+
+/// [`gaussian_blur2d`] with a different sigma for each image, `None` to leave it unchanged.
+pub(crate) fn gaussian_blur_each(
+    image: Tensor<4>,
+    (kh, kw): (usize, usize),
+    sigmas: &[Option<f32>],
+    padding: PaddingMode,
+) -> Tensor<4> {
+    let [n, c, h, w] = image.dims();
+    let device = image.device();
+    let weights = |k: usize, shape: [usize; 4]| {
+        let kernels = sigmas.iter().flat_map(|sigma| {
+            let kernel = match sigma {
+                Some(sigma) => gaussian_1d(k, *sigma),
+                None => (0..k).map(|i| f32::from(i == k / 2)).collect(),
+            };
+            kernel.repeat(c)
+        });
+        Tensor::from_data(TensorData::new(kernels.collect::<Vec<_>>(), shape), &device)
+    };
+    // One group per channel of every image.
+    let filter = GaussianFilter {
+        vertical: weights(kh, [n * c, 1, kh, 1]),
+        horizontal: weights(kw, [n * c, 1, 1, kw]),
+    };
+    let padded = image.reshape([1, n * c, h, w]).pad(
+        [(kh / 2, kh / 2), (kw / 2, kw / 2)],
+        padding.to_burn_pad_mode(),
+    );
+    filter.apply(padded).reshape([n, c, h, w])
 }
 
 /// Sharpen an image by adding back the detail that a Gaussian blur removes:

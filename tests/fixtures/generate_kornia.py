@@ -529,6 +529,33 @@ for seed, scale, padding, align in ((5, 0.2, "zeros", False), (12, 0.45, "border
         align_corners=align,
     )
 
+for seed, kernel, sigma, border, padding in (
+    (4, (5, 3), (0.1, 2.0), "reflect", "reflection"),
+    (6, (3, 7), (0.5, 4.0), "constant", "zeros"),
+):
+    bits = split_mix(seed)
+    sigmas = []
+    for _ in range(2):
+        bits(24)  # selects the image, always with p = 1
+        sigmas.append(sigma[0] + (sigma[1] - sigma[0]) * bits(24))
+
+    def random_blur_ref(image, kernel=kernel, sigma=sigma, border=border, sigmas=sigmas):
+        aug = kornia.augmentation.RandomGaussianBlur(kernel, sigma, border, p=1.0)
+        params = aug.forward_parameters(image.shape)
+        params["sigma"] = torch.tensor(sigmas)
+        return aug(image, params=params)
+
+    case(
+        "random_gaussian_blur",
+        "kornia.augmentation.RandomGaussianBlur",
+        random_blur_ref,
+        {"image": IMAGE},
+        seed=seed,
+        kernel_size=kernel,
+        sigma=sigma,
+        padding=padding,
+    )
+
 out = Path(__file__).with_name("kornia.json")
 out.write_text(
     json.dumps(

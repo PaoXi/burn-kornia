@@ -132,6 +132,7 @@ Images are `[N, C, H, W]` tensors of `f32`. The SSIM losses expect values in `[0
 | `random_elastic_transform(image, options, seed)` | elastic deformation |
 | `color_jitter(image, config, seed)` | brightness, contrast, saturation, hue |
 | `random_erasing(image, config, seed)` | random rectangle fill |
+| `random_gaussian_blur(image, config, seed)` | blur with a random strength, as in Kornia |
 | `random_gaussian_noise(image, config, seed)` | additive noise |
 | `random_mixup(image, config, seed)` | blends pairs of images |
 | `random_cutmix(image, config, seed)` | pastes a rectangle from another image |
@@ -158,7 +159,7 @@ warps, `remap`, both resizes, `pyrdown`, `build_pyramid`, `gaussian_blur2d`, `bi
 `unsharp_mask`, `sobel`, `canny`, `rgb_to_gray`, `flip`, `rot90`, `psnr`, `ssim_map`,
 `total_variation`, `depth_smoothness_loss`, `get_perspective_transform`, the thin-plate splines,
 `depth_to_3d`, `warp_frame_depth`, `elastic_transform2d`, `random_affine`, `random_perspective`,
-`random_resized_crop` and `random_thin_plate_spline`.
+`random_resized_crop`, `random_gaussian_blur` and `random_thin_plate_spline`.
 
 Known differences, including functions that share a name but not a convention:
 
@@ -266,11 +267,11 @@ I compare outputs and gradients with PyTorch 2.16 and Kornia 0.9.2 for the warps
 resizes, `pyrdown`, `build_pyramid`, `gaussian_blur2d`, `bilateral_blur`, `unsharp_mask`, `sobel`,
 `canny`, `rgb_to_gray`, `flip`, `rot90`, `psnr`, `ssim_map`, `total_variation`,
 `depth_smoothness_loss`, homographies, thin-plate splines, elastic deformation, `depth_to_3d`,
-`warp_frame_depth`, `random_affine`, `random_perspective`, `random_resized_crop` and
-`random_thin_plate_spline`. The reference values and the script that generates them are in the
-repository. `ms_ssim`, `laplacian`, `charbonnier` and the other augmentations have no direct Kornia
-comparison. I test them against independent reference code and finite differences. CI runs on CPU. I
-also run all the tests on WGPU and CUDA, on an RTX 2080 Ti.
+`warp_frame_depth`, `random_affine`, `random_perspective`, `random_resized_crop`,
+`random_gaussian_blur` and `random_thin_plate_spline`. The reference values and the script that
+generates them are in the repository. `ms_ssim`, `laplacian`, `charbonnier` and the other
+augmentations have no direct Kornia comparison. I test them against independent reference code and
+finite differences. CI runs on CPU. I also run all the tests on WGPU and CUDA, on an RTX 2080 Ti.
 
 **About how fast it is on my machine**
 
