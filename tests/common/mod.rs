@@ -3,6 +3,8 @@
 
 #[allow(unused_imports)]
 use burn::tensor::{Device, DeviceKind, Tensor, TensorData};
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::time::Duration;
 
 /// Backend requested via `BURN_KORNIA_BACKEND` (`flex` default, `cuda`, `wgpu`, `cpu`).
 pub fn selected_backend() -> String {
@@ -40,6 +42,16 @@ pub fn skip_nearest(test_name: &str) {
 /// exits while WGPU still has work to do, it can crash in the driver.
 struct WaitForDevice(Device);
 
+/// Number of test threads that use a device right now.
+static ACTIVE: AtomicUsize = AtomicUsize::new(0);
+
+impl WaitForDevice {
+    fn new(device: Device) -> Self {
+        ACTIVE.fetch_add(1, Ordering::SeqCst);
+        Self(device)
+    }
+}
+
 impl Drop for WaitForDevice {
     fn drop(&mut self) {
         // Burn's thread-locals may already be gone on this thread, so wait from a new one.
@@ -47,6 +59,12 @@ impl Drop for WaitForDevice {
         let wait = std::thread::spawn(move || device.sync());
         if !matches!(wait.join(), Ok(Ok(()))) {
             eprintln!("could not wait for the device");
+        }
+        // The NVIDIA driver goes on compiling shaders in a thread of its own, and also crashes if
+        // the program exits meanwhile. Nothing can wait for that, so pause when this may be the
+        // last test.
+        if ACTIVE.fetch_sub(1, Ordering::SeqCst) == 1 && selected_backend() == "wgpu" {
+            std::thread::sleep(Duration::from_secs(3));
         }
     }
 }
@@ -63,7 +81,7 @@ thread_local! {
 pub fn base_device() -> Device {
     let device = open_device();
     WAIT_FOR_DEVICE.with(|wait| {
-        wait.get_or_init(|| WaitForDevice(device.clone()));
+        wait.get_or_init(|| WaitForDevice::new(device.clone()));
     });
     device
 }
