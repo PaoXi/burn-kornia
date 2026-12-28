@@ -100,6 +100,7 @@ Images are `[N, C, H, W]` tensors of `f32`. The SSIM losses expect values in `[0
 | `get_tps_transform`, `warp_points_tps`, `warp_image_tps` | thin-plate spline from point pairs, gradients to the points |
 | `depth_to_3d(depth, camera)` | depth map to 3D points |
 | `warp_frame_depth(image, depth, motion, camera, padding)` | one camera view from another, gradients to image, depth, motion and camera |
+| `register_images(source, target, model)` | finds the shift, similarity, affine or perspective transform that lines up two images |
 | `elastic_transform2d(image, noise, options)` | smooth non-rigid deformation, gradients to image and noise |
 | `resize(image, out_hw, options)` | clamps at the image edge |
 | `resize_antialiased(image, out_hw, options)` | blurs first where the image shrinks |
@@ -174,13 +175,15 @@ Known differences, including functions that share a name but not a convention:
 | `align_corners` in `random_resized_crop` | always `false`, as in torchvision | `true` by default |
 | `scale` in `random_thin_plate_spline` | at most 0.5 | no limit |
 | `warp_frame_depth` behind the camera | outside the image, filled by `padding` | projected as if in front, mirrored |
+| `register_images` | least squares, also matches the brightness | `ImageRegistrator` uses Adam and compares the values as they are |
 | `color_jitter` | fixed order, no clamping | random order, clamped to `[0, 1]` |
 | `charbonnier` | `sqrt(d^2 + eps^2)` | `sqrt(d^2 + 1) - 1` |
 | MixUp and CutMix weight | `lambda` is the share of the original image | MixUp returns the share of the partner; CutMix does too by default |
 | hue jitter | rotation in YIQ | shift in HSV |
 
 `ms_ssim`, `laplacian`, `charbonnier`, `photometric_loss` and the other augmentations are tested
-against independent reference code and finite differences instead.
+against independent reference code and finite differences instead. `register_images` is tested on
+images moved by a known transform.
 
 ## How it fits with other crates
 
@@ -208,8 +211,8 @@ BURN_KORNIA_BACKEND=cuda cargo test --features cuda
   This includes `transform_mask`, so call it on a plain Flex device.
 - `cuda` and `cpu` pin `llvm-sys` to 231.0.5 to avoid a build failure in Burn 0.22.1's
   dependencies.
-- In a browser, use `canny_async` and `get_tps_transform_async`: the plain versions wait for the GPU,
-  which a web page cannot do.
+- In a browser, use `canny_async`, `get_tps_transform_async` and `register_images_async`: the plain
+  versions wait for the GPU, which a web page cannot do.
 - A program on WGPU can crash at exit, inside the GPU driver, if work is still queued. Reading a
   result waits for the work before it. If the last result is never read, call `device.sync()` before
   the program ends. The driver may also still be compiling shaders in the background, which `sync`
