@@ -1,12 +1,14 @@
 //! A scene of spheres on a floor, and a camera that photographs it.
 
+use crate::camera::{rotation, Mat3, Motion, IDENTITY};
+
 /// Width and height of the photos.
 pub const W: usize = 224;
 pub const H: usize = 168;
 /// Focal length in pixels.
 pub const FOCAL: f32 = 200.0;
 /// Distance between neighbouring cameras. The unit of length is a meter.
-pub const BASELINE: f32 = 0.25;
+pub const BASELINE: f64 = 0.25;
 
 const FLOOR: f32 = 1.0;
 const WALL: f32 = 7.0;
@@ -15,6 +17,36 @@ type Vec3 = [f32; 3];
 
 fn dot(a: Vec3, b: Vec3) -> f32 {
     a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
+}
+
+/// The left and the right camera, exactly to the sides of the middle one.
+pub fn side_by_side() -> [Motion; 2] {
+    // A point at `p` in the middle camera's frame is at `p - x` in the frame of one at `x`.
+    [BASELINE, -BASELINE].map(|x| Motion {
+        rotation: IDENTITY,
+        translation: [x, 0.0, 0.0],
+    })
+}
+
+/// The left and the right camera as if held by hand: up to a third nearer or farther, a few
+/// centimeters off in height and distance, and turned by up to 4 degrees around each axis.
+#[allow(dead_code)] // For tests.
+pub fn held_by_hand(seed: u32) -> [Motion; 2] {
+    let mut state = u64::from(seed) + 1;
+    let mut random = |size: f64| {
+        state = state
+            .wrapping_mul(6364136223846793005)
+            .wrapping_add(1442695040888963407);
+        size * ((state >> 40) as f64 / (1u64 << 23) as f64 - 1.0)
+    };
+    [-BASELINE, BASELINE].map(|x| {
+        let position = [x + random(0.08), random(0.06), random(0.08)];
+        let turn = rotation([random(0.07), random(0.07), random(0.07)]);
+        Motion {
+            rotation: turn,
+            translation: turn.map(|r| -(0..3).map(|k| r[k] * position[k]).sum::<f64>()),
+        }
+    })
 }
 
 /// Smooth random values in `[0, 1]`, a different pattern for each seed.
@@ -122,16 +154,18 @@ impl Scene {
         }
     }
 
-    /// Color and depth seen from `(camera_x, 0, 0)` in direction `ray`, which has `z = 1`.
-    fn trace(&self, camera_x: f32, ray: Vec3) -> (Vec3, f32) {
-        // The ray reaches depth `z` at `camera + z * ray`.
-        let mut depth = WALL;
-        if ray[1] > 0.0 {
-            depth = depth.min(FLOOR / ray[1]);
+    /// Color and depth seen from `from` in direction `ray`, which has a length of 1 along the
+    /// direction in which the camera looks.
+    fn trace(&self, from: Vec3, ray: Vec3) -> (Vec3, f32) {
+        // The ray reaches depth `z` at `from + z * ray`.
+        let mut depth = (WALL - from[2]) / ray[2];
+        let mut on_wall = true;
+        if ray[1] > 0.0 && (FLOOR - from[1]) / ray[1] < depth {
+            (depth, on_wall) = ((FLOOR - from[1]) / ray[1], false);
         }
         let mut hit_sphere = None;
         for (i, Sphere { center, radius, .. }) in self.spheres.iter().enumerate() {
-            let to = [center[0] - camera_x, center[1], center[2]];
+            let to = [0, 1, 2].map(|k| center[k] - from[k]);
             let (a, b) = (dot(ray, ray), dot(ray, to));
             let discriminant = b * b - a * (dot(to, to) - radius * radius);
             if discriminant > 0.0 {
@@ -142,7 +176,7 @@ impl Scene {
             }
         }
 
-        let hit = [camera_x + depth * ray[0], depth * ray[1], depth];
+        let hit = [0, 1, 2].map(|k| from[k] + depth * ray[k]);
         let texture = |u: f32, v: f32, seed: u32| {
             let seed = self.seed.wrapping_add(seed);
             0.5 * noise(u, v, seed)
@@ -156,7 +190,7 @@ impl Scene {
             let (u, v) = (normal[0].atan2(-normal[2]), normal[1].asin());
             let pattern = texture(4.0 * u, 4.0 * v, 10 * i as u32);
             (sphere.color, pattern, light)
-        } else if depth < WALL {
+        } else if !on_wall {
             let pattern = texture(3.0 * hit[0], 3.0 * hit[2], 50);
             ([0.86, 0.80, 0.72], pattern, 0.9)
         } else {
@@ -167,28 +201,39 @@ impl Scene {
         (base.map(|c| (c * shade).clamp(0.0, 1.0)), depth)
     }
 
-    /// Take a photo at `camera_x`: `[3, H, W]` colors, and the `[H, W]` true depth.
-    pub fn photo(&self, camera_x: f32) -> (Vec<f32>, Vec<f32>) {
+    /// Take a photo with the middle camera: `[3, H, W]` colors, and the `[H, W]` true depth.
+    pub fn photo(&self) -> (Vec<f32>, Vec<f32>) {
+        self.photo_from(&Motion {
+            rotation: IDENTITY,
+            translation: [0.0; 3],
+        })
+    }
+
+    /// Take a photo with another camera.
+    pub fn photo_from(&self, camera: &Motion) -> (Vec<f32>, Vec<f32>) {
+        // The camera sees the point `rotation * p + translation` at its origin.
+        let back: Mat3 = [0, 1, 2].map(|r| [0, 1, 2].map(|c| camera.rotation[c][r]));
+        let t = camera.translation;
+        let from = back.map(|r| -(r[0] * t[0] + r[1] * t[1] + r[2] * t[2]) as f32);
+        let back = back.map(|r| r.map(|v| v as f32));
         let mut pixels = vec![0.0; 3 * H * W];
         let mut depths = Vec::with_capacity(H * W);
         let ray = |x: f32, y: f32| {
-            [
-                (x - (W - 1) as f32 / 2.0) / FOCAL,
-                (y - (H - 1) as f32 / 2.0) / FOCAL,
-                1.0,
-            ]
+            let x = (x - (W - 1) as f32 / 2.0) / FOCAL;
+            let y = (y - (H - 1) as f32 / 2.0) / FOCAL;
+            back.map(|r| dot(r, [x, y, 1.0]))
         };
         for y in 0..H {
             for x in 0..W {
                 // Average 3x3 rays, like a sensor does, so that edges are smooth.
                 for i in 0..9 {
                     let (dx, dy) = ((i % 3 - 1) as f32 / 3.0, (i / 3 - 1) as f32 / 3.0);
-                    let (color, _) = self.trace(camera_x, ray(x as f32 + dx, y as f32 + dy));
+                    let (color, _) = self.trace(from, ray(x as f32 + dx, y as f32 + dy));
                     for c in 0..3 {
                         pixels[(c * H + y) * W + x] += color[c] / 9.0;
                     }
                 }
-                depths.push(self.trace(camera_x, ray(x as f32, y as f32)).1);
+                depths.push(self.trace(from, ray(x as f32, y as f32)).1);
             }
         }
         (pixels, depths)
@@ -207,6 +252,25 @@ pub fn error_percent(learned: &[f32], truth: &[f32]) -> f32 {
 
 /// Near is bright, far is dark. Linear in inverse depth, like the shift between the photos.
 pub fn depth_color(depth: f32) -> [f32; 3] {
+    let far = 1.0 / 7.5;
+    color((1.0 / depth - far) / (1.0 / 1.8 - far))
+}
+
+/// Colors for a scene with other depths: from its farthest to its nearest parts.
+pub fn depth_colors(depth: &[f32]) -> Vec<[f32; 3]> {
+    let mut sorted: Vec<f32> = depth.iter().map(|d| 1.0 / d).collect();
+    sorted.sort_by(f32::total_cmp);
+    let far = sorted[sorted.len() / 50];
+    let near = sorted[sorted.len() - 1 - sorted.len() / 50];
+    let range = (near - far).max(1e-6);
+    depth
+        .iter()
+        .map(|d| color((1.0 / d - far) / range))
+        .collect()
+}
+
+/// From dark at 0 to bright at 1.
+fn color(t: f32) -> [f32; 3] {
     const COLORS: [[f32; 3]; 5] = [
         [0.05, 0.03, 0.15],
         [0.30, 0.10, 0.45],
@@ -214,7 +278,6 @@ pub fn depth_color(depth: f32) -> [f32; 3] {
         [1.00, 0.48, 0.24],
         [1.00, 0.93, 0.62],
     ];
-    let t = (1.0 / depth - 1.0 / 7.5) / (1.0 / 1.8 - 1.0 / 7.5);
     let t = t.clamp(0.0, 1.0) * (COLORS.len() - 1) as f32;
     let i = (t as usize).min(COLORS.len() - 2);
     [0, 1, 2].map(|c| COLORS[i][c] + (COLORS[i + 1][c] - COLORS[i][c]) * (t - i as f32))

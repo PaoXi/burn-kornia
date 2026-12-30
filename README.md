@@ -10,8 +10,8 @@ file: [`examples/straighten.rs`](https://github.com/PaoXi/burn-kornia/blob/main/
 
 **Try it in your browser**, on your own GPU: [tilt the card yourself](https://paoxi.github.io/burn-kornia/)
 and watch it straighten, or [turn a flat photo into a 3D scene](https://paoxi.github.io/burn-kornia/depth.html)
-by learning its depth. Needs WebGPU: a current Chrome, Edge or Safari, or Firefox on Windows or
-Apple silicon.
+by learning its depth, also with three photos of your own. Needs WebGPU: a current Chrome, Edge or
+Safari, or Firefox on Windows or Apple silicon.
 
 The image operations and losses work on Burn tensors and have gradients, so you can put a warp or
 an SSIM loss inside a model and train through it, like
@@ -70,6 +70,9 @@ scene is rendered, so the true depth is known: the learned one ends up 3.0% off 
 most of the visible errors at the edges of the spheres. View, learned depth, true depth:
 
 ![A flat depth map turns into four spheres on a floor while gradient descent runs](https://github.com/PaoXi/burn-kornia/raw/main/assets/depth_from_photos.gif)
+
+It also takes three photos of your own, from left to right, and first finds out how the camera
+moved between them: `-- depth.gif left.jpg middle.jpg right.jpg`.
 
 `stn_mnist` trains a Spatial Transformer Network on MNIST digits rotated by up to 60 degrees. With
 a learned `warp_affine` in front, the same classifier reaches 96.7% test accuracy instead of 95.3%
@@ -293,10 +296,11 @@ are no label helpers for perspective.
 
 **About the photos in my depth demo**
 
-They are not real. I render them, which is how I know the true depth. I never use the true depth for
-learning. On 60 random scenes the average error was at most 5.9%, with a median of 2.2%. It also
-needs to know how the cameras moved. With real photos that has to be estimated first, and shiny or
-plain surfaces are harder.
+The first ones are not real. I render them, which is how I know the true depth. I never use the true
+depth for learning. On 60 random scenes the average error was at most 5.9%, with a median of 2.2%.
+You can also use three photos of your own. Then the demo has to estimate how the camera moved, and
+nothing tells how large the scene is. Shiny or plain surfaces come out worse, and so does anything
+that only the middle photo shows.
 
 **About whether my crate works in the browser**
 

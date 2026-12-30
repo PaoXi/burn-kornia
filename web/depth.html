@@ -10,8 +10,11 @@
 <style>
   .panels { display: grid; grid-template-columns: minmax(0, 2.12fr) minmax(0, 1fr); gap: 1.5rem; margin: 2rem 0 1.25rem; }
   .maps { display: grid; gap: 1rem; align-content: space-between; }
-  .maps canvas, .photos canvas { display: block; width: 100%; aspect-ratio: 4 / 3; border-radius: 6px; background: #161b24; }
+  .maps canvas, .photos canvas { display: block; width: 100%; border-radius: 6px; background: #161b24; }
   .stage { aspect-ratio: 4 / 3; }
+  .portrait .stage { aspect-ratio: 1; }
+  .tips { margin-top: 1rem; color: var(--muted); font-size: .95rem; }
+  .tips b { color: var(--paper); font-weight: 600; }
   #view { display: block; width: 100%; height: 100%; cursor: grab; }
   #view:active { cursor: grabbing; }
   #view:focus-visible { outline-offset: -4px; }
@@ -30,7 +33,8 @@
 <header>
   <h1>Depth from three photos</h1>
   <p>A photo is flat. Press Learn depth, and gradient descent works out how far away every pixel
-  is, by comparing three photos taken 25 cm apart. It is Rust, running on your GPU in this page.</p>
+  is, by comparing three photos taken side by side. It is Rust, running on your GPU in this page.
+  It also works with your own photos.</p>
 </header>
 
 <main id="demo">
@@ -47,7 +51,7 @@
         <canvas id="learned" role="img" aria-label="Learned depth, near is bright"></canvas>
         <figcaption><b>Learned depth.</b> Near is bright.</figcaption>
       </figure>
-      <figure>
+      <figure id="truth-figure">
         <canvas id="truth" role="img" aria-label="True depth, near is bright"></canvas>
         <figcaption><b>True depth.</b> Not used for learning.</figcaption>
       </figure>
@@ -56,8 +60,13 @@
   <div class="controls">
     <button id="run" disabled>Learn depth</button>
     <button id="random" disabled>New scene</button>
+    <button id="own" disabled>Use your own photos</button>
+    <input id="files" type="file" accept="image/*" multiple hidden>
     <span id="status" role="status">Loading…</span>
   </div>
+  <p class="tips"><b>For your own photos:</b> take three of something that does not move, with
+  things at different distances. Step sideways between them, about 10 cm if it is 2 m away, and do
+  not zoom. Then select all three. They stay on your device.</p>
 </main>
 
 <section id="unsupported" hidden>
@@ -74,14 +83,19 @@
     <canvas role="img" aria-label="Middle photo"></canvas>
     <canvas role="img" aria-label="Right photo"></canvas>
   </figure>
-  <p>These three photos are all it gets. Near things move more between them than far things. If the
+  <p id="given">These three photos are all it gets. Near things move more between them than far things. If the
   depth is right, the pixels of the left and right photos can be moved to rebuild the middle one.
   Each step does that, compares the result with the real middle photo, and follows the gradient of
   the difference back into the depth.</p>
-  <p>The scene is computed, so the true depth is known and the error can be measured.</p>
+  <p>The first scene is computed, so the true depth is known and the error can be measured. So are
+  the positions of its cameras. With your own photos, the page first finds out how the camera
+  moved: it follows a few hundred points from photo to photo, and looks for the motion that explains
+  where they all went. How large the scene is cannot be known from photos. Blank walls, mirrors,
+  glass and anything that moves will come out wrong.</p>
   <p>Made with <a href="https://github.com/PaoXi/burn-kornia">burn-kornia</a>, differentiable
   computer vision for the <a href="https://github.com/tracel-ai/burn">Burn</a> framework.
-  <a href="https://github.com/PaoXi/burn-kornia/blob/main/examples/depth_from_photos/learner.rs">Source of the learning part</a>.</p>
+  <a href="https://github.com/PaoXi/burn-kornia/blob/main/examples/depth_from_photos/learner.rs">Source of the learning part</a>,
+  and of the <a href="https://github.com/PaoXi/burn-kornia/blob/main/examples/depth_from_photos/camera.rs">camera part</a>.</p>
 </section>
 
 <script type="module">
@@ -90,10 +104,13 @@ import { View3D } from "./view3d.js";
 
 const STEPS_PER_FRAME = 4;
 const START_DEPTH = 3.3; // meters, about where learner.rs starts
+const PHOTO_SCALE = 3; // the size of a photographed scene is not known: a typical depth is 1
 
 let running = false;
-let request = "show"; // what the loop does next: "show" the first scene, a "scene", a "restart"
+let files = []; // chosen by the visitor
+let request = "show"; // what the loop does next: "show" the first scene, a "scene", "photos", a "restart"
 let sway = () => {}; // turns the view slowly until the visitor does
+let hold = () => {}; // stops that, and returns whether it did
 let wake = () => {};
 
 function ask(what) {
@@ -110,6 +127,52 @@ $("random").addEventListener("click", () => {
   running = false;
   ask("scene");
 });
+$("own").addEventListener("click", () => $("files").click());
+$("files").addEventListener("change", () => {
+  files = [...$("files").files];
+  $("files").value = ""; // so that choosing the same photos again is a change
+  if (!files.length) return;
+  running = false;
+  ask("photos");
+});
+
+/** Read three photos into RGBA pixels, one after the other. */
+async function readPhotos(files, fit) {
+  if (files.length !== 3) {
+    throw new Error(`Please select three photos at once. This was ${files.length}.`);
+  }
+  // Cameras number their photos.
+  files.sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
+  let size = null;
+  const pixels = [];
+  for (const file of files) {
+    const photo = await createImageBitmap(file).catch(() => {
+      throw new Error(`This browser cannot read ${file.name}. JPEG photos work everywhere.`);
+    });
+    const [width, height] = fit(photo.width, photo.height);
+    size ??= [width, height];
+    if (width !== size[0] || height !== size[1]) {
+      throw new Error("The photos have different shapes. Hold the camera the same way each time.");
+    }
+    // Halve it until it is nearly small enough: browsers skip pixels in larger steps.
+    let from = photo;
+    let [w, h] = [photo.width, photo.height];
+    for (let last = false; !last; ) {
+      last = w <= 2 * width || h <= 2 * height;
+      [w, h] = last ? [width, height] : [Math.ceil(w / 2), Math.ceil(h / 2)];
+      const canvas = Object.assign(document.createElement("canvas"), { width: w, height: h });
+      const context = canvas.getContext("2d");
+      context.drawImage(from, 0, 0, w, h);
+      from = canvas;
+      if (last) pixels.push(context.getImageData(0, 0, w, h).data);
+    }
+    photo.close();
+  }
+  const [width, height] = size;
+  const rgba = new Uint8Array(3 * 4 * width * height);
+  pixels.forEach((data, i) => rgba.set(data, i * data.length));
+  return { rgba, width, height };
+}
 
 function enableTurning(view) {
   const canvas = view.canvas;
@@ -149,12 +212,23 @@ function enableTurning(view) {
     if (start === null) requestAnimationFrame(move);
     start = performance.now();
   };
+  hold = () => {
+    const swayed = start !== null;
+    start = null;
+    return swayed;
+  };
 }
 
 // One loop makes all the calls, so that no call starts before the previous one has ended.
-async function loop(demo, view, steps) {
+async function loop(demo, view, fit) {
   let step = 0;
+  let steps = 0;
+  let scale = 1;
+  const enable = (on) => {
+    for (const id of ["run", "random", "own"]) $(id).disabled = !on;
+  };
   for (;;) {
+    enable(true);
     $("run").textContent = running ? "Stop" : "Learn depth";
     $("status").ariaLive = running ? "off" : "polite"; // do not read out every step
     if (request) {
@@ -166,10 +240,36 @@ async function loop(demo, view, steps) {
         demo.restart();
         continue;
       }
+      if (what === "photos") {
+        enable(false);
+        const swayed = hold(); // so that the GPU has nothing else to do
+        $("status").textContent = "Finding out how the camera moved…";
+        // Let the browser show that first.
+        await new Promise((resolve) => setTimeout(resolve, 50));
+        try {
+          const { rgba, width, height } = await readPhotos(files, fit);
+          await demo.use_photos(rgba, width, height);
+        } catch (error) {
+          if (error instanceof WebAssembly.RuntimeError) throw error;
+          $("status").textContent = error.message;
+          if (swayed) sway();
+          continue;
+        }
+        enable(true);
+        running = true;
+      }
+      const [width, height] = [demo.width(), demo.height()];
+      steps = demo.steps();
+      const truth = demo.truth_image();
+      scale = truth ? 1 : PHOTO_SCALE;
+      for (const canvas of [$("learned"), $("truth"), ...$("photos").children]) {
+        Object.assign(canvas, { width, height }); // this also clears it
+      }
+      $("demo").classList.toggle("portrait", height > width);
+      $("truth-figure").hidden = !truth;
+      if (truth) draw($("truth"), truth);
       [...$("photos").children].forEach((canvas, i) => draw(canvas, demo.photo(i)));
-      draw($("truth"), demo.truth_image());
-      $("learned").getContext("2d").clearRect(0, 0, $("learned").width, $("learned").height);
-      view.setPhoto(demo.photo(1));
+      view.setPhoto(demo.photo(1), width, height, demo.focal());
       view.setDepth(() => START_DEPTH);
       sway();
       $("status").textContent = "Ready";
@@ -178,14 +278,18 @@ async function loop(demo, view, steps) {
       if (request) continue;
       step = Math.min(step + STEPS_PER_FRAME, steps);
       const depth = demo.depth();
-      view.setDepth((i) => depth[i]);
+      view.setDepth((i) => scale * depth[i]);
       draw($("learned"), demo.depth_image());
-      const error = `The depth is off by ${demo.error().toFixed(1)}% on average.`;
+      const error = demo.error();
+      const result =
+        error === undefined
+          ? "Drag the photo to look around."
+          : `The depth is off by ${error.toFixed(1)}% on average.`;
       if (!more) {
         running = false;
         $("status").ariaLive = "polite";
       }
-      $("status").textContent = `Step ${step} of ${steps}. ${error}`;
+      $("status").textContent = `Step ${step} of ${steps}. ${result}`;
       await new Promise(requestAnimationFrame);
     } else {
       await new Promise((resolve) => (wake = resolve));
@@ -201,15 +305,10 @@ async function main() {
   try {
     const { default: init, DepthDemo } = await import("./pkg/burn_kornia_web.js");
     await init();
-    const [width, height] = [DepthDemo.width(), DepthDemo.height()];
-    for (const canvas of [$("learned"), $("truth"), ...$("photos").children]) {
-      Object.assign(canvas, { width, height });
-    }
-    const view = new View3D($("view"), width, height, DepthDemo.focal());
+    const view = new View3D($("view"));
     const demo = await DepthDemo.start();
     enableTurning(view);
-    $("run").disabled = $("random").disabled = false;
-    await loop(demo, view, DepthDemo.steps());
+    await loop(demo, view, DepthDemo.fit);
   } catch (error) {
     console.error(error);
     unsupported(`The demo stopped with an error: ${error.message ?? error}`);

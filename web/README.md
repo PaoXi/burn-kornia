@@ -5,7 +5,8 @@
   [`examples/straighten.rs`](../examples/straighten.rs).
 - <https://paoxi.github.io/burn-kornia/depth.html>: gradient descent learns the depth of a scene
   from three photos, and the photo turns into 3D. It runs the code of
-  [`examples/depth_from_photos`](../examples/depth_from_photos).
+  [`examples/depth_from_photos`](../examples/depth_from_photos). It also takes three photos of your
+  own. They are not uploaded.
 
 They are compiled to WebAssembly, with Burn's WGPU backend running on WebGPU.
 
@@ -29,7 +30,8 @@ cargo test --release -- --ignored --nocapture
 ```
 
 runs the same code natively on 60 random tilts within the range of the page, and checks that each
-one ends up straight. It also learns the depth of 60 random scenes. It needs a GPU.
+one ends up straight. It also learns the depth of 60 random scenes, once with known camera
+positions and once with cameras held by hand, whose positions it has to find. It needs a GPU.
 
 The page has been run in Chrome on Linux and Android, and in Firefox 162 on Linux. Firefox does not
 turn WebGPU on by default there yet: set `dom.webgpu.enabled` and `gfx.webgpu.ignore-blocklist` to

@@ -32,7 +32,7 @@ cuda = ["burn/cuda", "dep:llvm-sys"]
 # `optim` and the dataset are for examples/stn_mnist.rs.
 burn = { version = "0.22.1", default-features = false, features = ["optim"] }
 burn-dataset = { version = "0.22.1", default-features = false, features = ["vision"] }
-image = { version = "0.25", default-features = false, features = ["gif", "png"] }
+image = { version = "0.25", default-features = false, features = ["gif", "jpeg", "png"] }
 pollster = "0.4"
 serde_json = "1.0"
 

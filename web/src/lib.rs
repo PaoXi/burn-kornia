@@ -2,13 +2,16 @@
 //!
 //! [`Straighten`] is the browser version of `examples/straighten.rs`: the visitor tilts a card
 //! by dragging its corners, and gradient descent learns the perspective transform that undoes
-//! the tilt. [`DepthFromPhotos`] is `examples/depth_from_photos`: it learns the depth of a scene.
+//! the tilt. [`DepthFromPhotos`] is `examples/depth_from_photos`: it learns the depth of a scene,
+//! or of three photos from the visitor.
 //!
 //! Both also run natively, which is how `tests/converges.rs` checks them. The JavaScript
 //! bindings are in `browser`.
 
 #[cfg(target_family = "wasm")]
 mod browser;
+#[path = "../../examples/depth_from_photos/camera.rs"]
+pub mod camera;
 mod depth;
 #[path = "../../examples/depth_from_photos/learner.rs"]
 mod learner;

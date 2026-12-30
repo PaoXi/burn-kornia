@@ -1,0 +1,100 @@
+//! `examples/depth_from_photos` finds out how a camera moved. Check it on scenes where that is
+//! known.
+
+mod common;
+
+#[allow(dead_code)]
+#[path = "../examples/depth_from_photos/camera.rs"]
+mod camera;
+#[allow(dead_code)]
+#[path = "../examples/depth_from_photos/scene.rs"]
+mod scene;
+
+use camera::{find_cameras, length, Photos, Vec3, CELL};
+use common::base_device;
+use scene::{held_by_hand, Scene, FOCAL, H, W};
+
+fn photos(scene: &Scene, seed: u32) -> Photos {
+    let [left, right] = held_by_hand(seed).map(|motion| scene.photo_from(&motion).0);
+    Photos {
+        pixels: [left, scene.photo().0, right],
+        height: H,
+        width: W,
+        focal: FOCAL,
+    }
+}
+
+fn degrees_between(a: Vec3, b: Vec3) -> f64 {
+    let cosine = (0..3).map(|k| a[k] * b[k]).sum::<f64>() / (length(a) * length(b));
+    cosine.clamp(-1.0, 1.0).acos().to_degrees()
+}
+
+#[test]
+fn finds_cameras_held_by_hand() {
+    let device = base_device();
+    // One is enough here, `web/tests/converges.rs` has many more.
+    for seed in [3] {
+        let scene = Scene::random(seed);
+        let mut photos = photos(&scene, seed);
+        // The right photo is darker.
+        photos.pixels[2]
+            .iter_mut()
+            .for_each(|v| *v = 0.85 * *v + 0.02);
+        let cameras = pollster::block_on(find_cameras(&photos, &device)).unwrap();
+        let truth = held_by_hand(seed);
+        for (found, truth) in cameras.motions.iter().zip(&truth) {
+            for (a, b) in found.rotation.iter().zip(&truth.rotation) {
+                let error = degrees_between(*a, *b);
+                assert!(
+                    error < 0.3,
+                    "seed {seed}: turned wrong by {error:.2} degrees"
+                );
+            }
+            let error = degrees_between(found.translation, truth.translation);
+            assert!(error < 3.0, "seed {seed}: moved {error:.1} degrees off");
+        }
+        let ratio = |m: &[camera::Motion; 2]| length(m[0].translation) / length(m[1].translation);
+        let ratio = ratio(&cameras.motions) / ratio(&truth);
+        assert!((ratio - 1.0).abs() < 0.03, "seed {seed}: lengths {ratio}");
+        assert!((cameras.brightness[1].0 - 0.85).abs() < 0.05);
+
+        // The rough depth is right up to the size of the scene, except next to edges.
+        let depth = scene.photo().1;
+        let size = length(truth[0].translation) / length(cameras.motions[0].translation);
+        let columns = W.div_ceil(CELL);
+        let good = (0..cameras.inverse_depth.len())
+            .filter(|i| {
+                let (x, y) = (i % columns * CELL + CELL / 2, i / columns * CELL + CELL / 2);
+                let found = size as f32 / cameras.inverse_depth[*i];
+                (found / depth[y * W + x] - 1.0).abs() < 0.1
+            })
+            .count();
+        let share = good as f32 / cameras.inverse_depth.len() as f32;
+        assert!(
+            share > 0.8,
+            "seed {seed}: only {share} of the depths are right"
+        );
+    }
+}
+
+#[test]
+fn photos_of_different_scenes_are_an_error() {
+    let mut photos = photos(&Scene::random(1), 1);
+    photos.pixels[2] = Scene::random(7).photo().0;
+    assert!(pollster::block_on(find_cameras(&photos, &base_device())).is_err());
+}
+
+#[test]
+fn photos_without_texture_are_an_error() {
+    let mut photos = photos(&Scene::random(1), 1);
+    photos.pixels = [0.2, 0.4, 0.6].map(|v| vec![v; 3 * H * W]);
+    assert!(pollster::block_on(find_cameras(&photos, &base_device())).is_err());
+}
+
+#[test]
+fn photos_from_one_place_are_an_error() {
+    let mut photos = photos(&Scene::random(1), 1);
+    photos.pixels = [0, 1, 2].map(|_| photos.pixels[1].clone());
+    let result = pollster::block_on(find_cameras(&photos, &base_device()));
+    assert!(result.err().unwrap().contains("moved too little"));
+}

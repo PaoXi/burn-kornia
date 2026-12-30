@@ -1,9 +1,10 @@
 //! Tilts that a visitor can make should all end up straight, and the depth of random scenes
-//! should be learned. Needs a GPU:
+//! should be learned, also with cameras that are not known. Needs a GPU:
 //! `cargo test --release -- --ignored --nocapture`
 
 use burn::tensor::{Device, DeviceKind};
-use burn_kornia_web::scene::Scene;
+use burn_kornia_web::camera::Photos;
+use burn_kornia_web::scene::{error_percent, held_by_hand, Scene, FOCAL, H, W};
 use burn_kornia_web::{DepthFromPhotos, Straighten, CARD, SIZE};
 
 /// How far each corner can be dragged. Same as in `index.html`.
@@ -55,13 +56,49 @@ fn depth_of_random_scenes_is_learned() {
         println!(
             "{seed:2}  loss {:.4}  depth error {:.1}%",
             demo.loss(),
-            demo.error()
+            demo.error().unwrap()
         );
-        errors.push(demo.error());
+        errors.push(demo.error().unwrap());
     }
     errors.sort_by(f32::total_cmp);
     println!("median {:.1}%", errors[errors.len() / 2]);
     let failed = errors.iter().filter(|e| **e > 10.0).count();
+    assert_eq!(
+        failed, 0,
+        "the depth of {failed} of {SCENES} scenes is wrong"
+    );
+}
+
+#[test]
+#[ignore = "needs a GPU"]
+fn depth_is_learned_from_photos_held_by_hand() {
+    let device = Device::wgpu(DeviceKind::DefaultDevice);
+    let mut demo = DepthFromPhotos::new(&Scene::default(), device);
+    let mut errors = Vec::new();
+    for seed in 0..SCENES {
+        let scene = Scene::random(seed);
+        let (middle, truth) = scene.photo();
+        let [left, right] = held_by_hand(seed).map(|motion| scene.photo_from(&motion).0);
+        let photos = Photos {
+            pixels: [left, middle, right],
+            height: H,
+            width: W,
+            focal: FOCAL,
+        };
+        pollster::block_on(demo.set_photos(photos)).unwrap();
+        while pollster::block_on(demo.advance(50)) {}
+        // The photos do not tell how large the scene is.
+        let mut scales: Vec<f32> = truth.iter().zip(demo.depth()).map(|(t, d)| t / d).collect();
+        scales.sort_by(f32::total_cmp);
+        let scale = scales[scales.len() / 2];
+        let depth: Vec<f32> = demo.depth().iter().map(|d| d * scale).collect();
+        let error = error_percent(&depth, &truth);
+        println!("{seed:2}  loss {:.4}  depth error {error:.1}%", demo.loss());
+        errors.push(error);
+    }
+    errors.sort_by(f32::total_cmp);
+    println!("median {:.1}%", errors[errors.len() / 2]);
+    let failed = errors.iter().filter(|e| **e > 15.0).count();
     assert_eq!(
         failed, 0,
         "the depth of {failed} of {SCENES} scenes is wrong"

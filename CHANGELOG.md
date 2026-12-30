@@ -5,6 +5,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Added
+
+- The depth demo in the browser and the `depth_from_photos` example also work with three photos of
+  your own. They first find out how the camera moved.
+
 ### Changed
 
 - `warp_frame_depth`: the gradient of the motion is much faster on GPUs.

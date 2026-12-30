@@ -15,8 +15,8 @@ void main() {
   p = vec3(p.x, c.y * p.y - s.y * p.z, s.y * p.y + c.y * p.z);
   p.z += pivot.z + back;
   p.y += pivot.y;
-  // x to the right, y down, z away from the camera, to clip space with z from 0.1 to 40.
-  gl_Position = vec4(p.x * scale.x, -p.y * scale.y, (p.z * 40.1 - 8.0) / 39.9, p.z);
+  // x to the right, y down, z away from the camera, to clip space with z from 0.1 to 400.
+  gl_Position = vec4(p.x * scale.x, -p.y * scale.y, (p.z * 400.1 - 80.0) / 399.9, p.z);
   texel = uv;
 }`;
 
@@ -35,11 +35,9 @@ const MARGIN = 1; // pixels
 const LIMIT = [0.65, 0.35]; // largest angles, in radians
 
 export class View3D {
-  constructor(canvas, width, height, focal) {
-    Object.assign(this, { canvas, width, height, focal });
+  constructor(canvas) {
+    this.canvas = canvas;
     this.angle = [0, 0];
-    this.points = new Float32Array(3 * width * height);
-    this.indices = new Uint32Array(6 * (width - 1) * (height - 1));
     this.count = 0;
     this.frame = 0;
 
@@ -59,17 +57,12 @@ export class View3D {
     gl.useProgram(program);
     this.uniform = (name) => gl.getUniformLocation(program, name);
 
-    const uv = new Float32Array(2 * width * height);
-    for (let i = 0; i < width * height; i++) {
-      uv[2 * i] = ((i % width) + 0.5) / width;
-      uv[2 * i + 1] = (Math.floor(i / width) + 0.5) / height;
-    }
     this.pointBuffer = gl.createBuffer();
     gl.bindBuffer(gl.ARRAY_BUFFER, this.pointBuffer);
     gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 0, 0);
     gl.enableVertexAttribArray(0);
-    gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
-    gl.bufferData(gl.ARRAY_BUFFER, uv, gl.STATIC_DRAW);
+    this.uvBuffer = gl.createBuffer();
+    gl.bindBuffer(gl.ARRAY_BUFFER, this.uvBuffer);
     gl.vertexAttribPointer(1, 2, gl.FLOAT, false, 0, 0);
     gl.enableVertexAttribArray(1);
     gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, gl.createBuffer());
@@ -87,8 +80,19 @@ export class View3D {
     new ResizeObserver(() => this.draw()).observe(canvas);
   }
 
-  setPhoto(rgba) {
-    const { gl, width, height } = this;
+  /** Show another photo, taken with this focal length in pixels. Set its depth next. */
+  setPhoto(rgba, width, height, focal) {
+    Object.assign(this, { width, height, focal, count: 0 });
+    this.points = new Float32Array(3 * width * height);
+    this.indices = new Uint32Array(6 * (width - 1) * (height - 1));
+    const uv = new Float32Array(2 * width * height);
+    for (let i = 0; i < width * height; i++) {
+      uv[2 * i] = ((i % width) + 0.5) / width;
+      uv[2 * i + 1] = (Math.floor(i / width) + 0.5) / height;
+    }
+    const { gl } = this;
+    gl.bindBuffer(gl.ARRAY_BUFFER, this.uvBuffer);
+    gl.bufferData(gl.ARRAY_BUFFER, uv, gl.STATIC_DRAW);
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, width, height, 0, gl.RGBA, gl.UNSIGNED_BYTE, rgba);
     this.draw();
   }
@@ -145,16 +149,17 @@ export class View3D {
 
   render() {
     const { gl, canvas, width, height, focal } = this;
+    if (!width) return;
     const density = Math.min(window.devicePixelRatio, 2);
     canvas.width = Math.max(1, Math.round(canvas.clientWidth * density));
     canvas.height = Math.max(1, Math.round(canvas.clientHeight * density));
     gl.viewport(0, 0, canvas.width, canvas.height);
     gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
-    // Turned views need more room than the photo itself.
-    const zoom = 1.1;
+    // Fit the photo into the view. Turned views need more room than the photo itself.
+    const zoom = 1.1 * Math.min(canvas.width / width, canvas.height / height);
     gl.uniform3f(this.uniform("pivot"), 0, 0, 3.6);
     gl.uniform2f(this.uniform("angle"), ...this.angle);
-    gl.uniform2f(this.uniform("scale"), (zoom * 2 * focal) / width, (zoom * 2 * focal) / height);
+    gl.uniform2f(this.uniform("scale"), (zoom * 2 * focal) / canvas.width, (zoom * 2 * focal) / canvas.height);
     gl.uniform1f(this.uniform("back"), 1);
     gl.drawElements(gl.TRIANGLES, this.count, gl.UNSIGNED_INT, 0);
   }
