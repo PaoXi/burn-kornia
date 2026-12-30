@@ -105,10 +105,12 @@ pub fn warp_frame_depth(
         src_trans_dst.dims()
     );
 
-    let points = depth_to_3d(depth_dst, camera_matrix.clone()).reshape([n, 3, h * w]);
-    let motion = src_trans_dst.slice_dim(1, 0..3);
-    let rotation = motion.clone().slice_dim(2, 0..3);
-    let points = (rotation.matmul(points) + motion.slice_dim(2, 3..4)).reshape([n, 3, h, w]);
+    // Row by row: the gradient of the motion sums over all pixels, and GPUs are slow at sums over
+    // one long axis.
+    let points = depth_to_3d(depth_dst, camera_matrix.clone()).swap_dims(1, 2);
+    let motion = src_trans_dst.slice_dim(1, 0..3).unsqueeze_dim::<4>(1);
+    let rotation = motion.clone().slice_dim(3, 0..3);
+    let points = (rotation.matmul(points) + motion.slice_dim(3, 3..4)).swap_dims(1, 2);
 
     let z = points.clone().slice_dim(1, 2..3);
     // Divide by 1 instead of 0: hiding the result afterwards would still leave NaN gradients.
