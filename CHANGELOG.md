@@ -8,7 +8,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 ### Added
 
 - The depth demo in the browser and the `depth_from_photos` example also work with three photos of
-  your own. They first find out how the camera moved.
+  your own. They first find out how the camera moved, then try many depths for each pixel, and
+  improve the best ones with gradient descent.
 
 ### Changed
 

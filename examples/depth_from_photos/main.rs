@@ -23,6 +23,8 @@
 //! cargo run --release --example depth_from_photos -- depth.gif left.jpg middle.jpg right.jpg
 //! ```
 //!
+//! Then it tries many depths for each pixel, in `sweep.rs`, and starts learning from the best ones.
+//!
 //! The learning is in `learner.rs`.
 
 mod camera;
@@ -30,6 +32,7 @@ mod camera;
 mod common;
 mod learner;
 mod scene;
+mod sweep;
 
 use burn::tensor::Tensor;
 use camera::{find_cameras, Photos};
@@ -123,7 +126,8 @@ fn main() {
                 eprintln!("{message}");
                 std::process::exit(1);
             });
-            (photos.clone(), None, Start::found(photos, cameras))
+            let start = pollster::block_on(Start::found(photos.clone(), cameras, &device));
+            (photos, None, start)
         }
         n => panic!("expected no photos or three, got {n}"),
     };

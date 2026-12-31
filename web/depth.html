@@ -90,7 +90,8 @@
   <p>The first scene is computed, so the true depth is known and the error can be measured. So are
   the positions of its cameras. With your own photos, the page first finds out how the camera
   moved: it follows a few hundred points from photo to photo, and looks for the motion that explains
-  where they all went. How large the scene is cannot be known from photos. Blank walls, mirrors,
+  where they all went. Then it tries 48 depths for every pixel, and gradient descent improves the
+  best ones. How large the scene is cannot be known from photos. Blank walls, mirrors,
   glass and anything that moves will come out wrong.</p>
   <p>Made with <a href="https://github.com/PaoXi/burn-kornia">burn-kornia</a>, differentiable
   computer vision for the <a href="https://github.com/tracel-ai/burn">Burn</a> framework.

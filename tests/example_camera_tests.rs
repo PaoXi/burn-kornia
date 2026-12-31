@@ -9,10 +9,13 @@ mod camera;
 #[allow(dead_code)]
 #[path = "../examples/depth_from_photos/scene.rs"]
 mod scene;
+#[path = "../examples/depth_from_photos/sweep.rs"]
+mod sweep;
 
 use camera::{find_cameras, length, Photos, Vec3, CELL};
 use common::base_device;
 use scene::{held_by_hand, Scene, FOCAL, H, W};
+use sweep::sweep;
 
 fn photos(scene: &Scene, seed: u32) -> Photos {
     let [left, right] = held_by_hand(seed).map(|motion| scene.photo_from(&motion).0);
@@ -105,4 +108,28 @@ fn rendered_photos_have_no_nan() {
         let (pixels, _) = Scene::random(seed).photo();
         assert!(pixels.iter().all(|v| v.is_finite()), "scene {seed}");
     }
+}
+
+#[test]
+fn sweep_finds_the_depth_of_most_pixels() {
+    let scene = Scene::random(3);
+    let photos = photos(&scene, 3);
+    let truth: Vec<f32> = scene.photo().1.iter().map(|depth| 1.0 / depth).collect();
+    // In units of a typical depth, like the result of `find_cameras`.
+    let typical = truth.iter().sum::<f32>() / truth.len() as f32;
+    let motions = held_by_hand(3).map(|m| camera::Motion {
+        translation: m.translation.map(|t| t * typical as f64),
+        ..m
+    });
+    // The rough depth only tells how near things can be, not where.
+    let nearest = truth.iter().copied().fold(0.0, f32::max) / typical;
+    let rough = vec![nearest; H.div_ceil(CELL) * W.div_ceil(CELL)];
+    let found = pollster::block_on(sweep(&photos, &motions, &rough, &base_device()));
+    let good = found
+        .iter()
+        .zip(&truth)
+        .filter(|(found, truth)| (*found * typical / *truth - 1.0).abs() < 0.1)
+        .count();
+    let share = good as f32 / truth.len() as f32;
+    assert!(share > 0.93, "only {share} of the depths are right");
 }

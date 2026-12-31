@@ -17,6 +17,8 @@ mod depth;
 mod learner;
 #[path = "../../examples/depth_from_photos/scene.rs"]
 pub mod scene;
+#[path = "../../examples/depth_from_photos/sweep.rs"]
+mod sweep;
 
 pub use depth::DepthFromPhotos;
 

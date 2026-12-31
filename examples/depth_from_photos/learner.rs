@@ -1,6 +1,7 @@
 //! Learns the depth of a photo from two more photos of the same scene.
 
-use crate::camera::{Cameras, Motion, Photos, CELL};
+use crate::camera::{Cameras, Motion, Photos};
+use crate::sweep::sweep;
 use burn::tensor::activation::sigmoid;
 use burn::tensor::{Device, Tensor, TensorData};
 use burn_kornia::{
@@ -19,9 +20,10 @@ pub struct Start {
     photos: Photos,
     /// Of the left and the right photo.
     motions: [Motion; 2],
-    /// Learn small corrections of the motions too.
-    correct_motions: bool,
-    /// For each cell of the middle photo, see [`CELL`].
+    /// Everything is nearly right already: use all maps and sharp photos from the first step, and
+    /// learn small corrections of the motions too.
+    refine: bool,
+    /// For each pixel of the middle photo.
     inverse_depth: Vec<f32>,
     /// The smallest and the largest inverse depth that can be learned.
     range: [f32; 2],
@@ -38,12 +40,11 @@ impl Start {
     /// The start matters: gradient descent finds the nearest good match, so from much farther
     /// away the nearest sphere locks onto a wrong part of the photos.
     pub fn flat(photos: Photos, motions: [Motion; 2]) -> Self {
-        let cells = photos.height.div_ceil(CELL) * photos.width.div_ceil(CELL);
         Self {
+            inverse_depth: vec![0.305; photos.height * photos.width],
             photos,
             motions,
-            correct_motions: false,
-            inverse_depth: vec![0.305; cells],
+            refine: false,
             range: [1.0 / 9.0, 1.0 / 1.2],
             steps: 300,
             rate: 0.04,
@@ -52,8 +53,9 @@ impl Start {
         }
     }
 
-    /// Start from what [`find_cameras`](crate::camera::find_cameras) found.
-    pub fn found(mut photos: Photos, cameras: Cameras) -> Self {
+    /// Start from what [`find_cameras`](crate::camera::find_cameras) found, and from the depths
+    /// that [`sweep`] finds with it.
+    pub async fn found(mut photos: Photos, cameras: Cameras, device: &Device) -> Self {
         for (i, (gain, bias)) in [0, 2].into_iter().zip(cameras.brightness) {
             photos.pixels[i]
                 .iter_mut()
@@ -65,14 +67,14 @@ impl Start {
         let relief = sorted[sorted.len() * 9 / 10] - sorted[sorted.len() / 10];
         let relief = relief.max(0.05);
         Self {
+            inverse_depth: sweep(&photos, &cameras.motions, &cameras.inverse_depth, device).await,
             photos,
             motions: cameras.motions,
-            correct_motions: true,
-            inverse_depth: cameras.inverse_depth,
+            refine: true,
             range: [0.02, 5.0],
-            steps: 150,
-            rate: 0.08 * relief,
-            smoothness: 0.4 / relief,
+            steps: 60,
+            rate: 0.01 * relief,
+            smoothness: 0.2 / relief,
             structure: 0.6,
         }
     }
@@ -164,8 +166,7 @@ impl DepthLearner {
             let part = ((d - low) / (high - low)).clamp(0.002, 0.95);
             (part / (1.0 - part)).ln()
         });
-        let cells = [1, 1, h.div_ceil(CELL), w.div_ceil(CELL)];
-        let inverse_depth = TensorData::new(inverse_depth.collect::<Vec<f32>>(), cells);
+        let inverse_depth = TensorData::new(inverse_depth.collect::<Vec<f32>>(), [1, 1, h, w]);
         let focal = start.photos.focal;
         Self {
             middle: image(1),
@@ -181,16 +182,13 @@ impl DepthLearner {
                 ]],
                 &device,
             ),
-            correct_motions: start.correct_motions,
-            start: resize(
-                Tensor::from_data(inverse_depth, &device),
-                (h, w),
-                WarpOptions::new(),
-            ),
+            correct_motions: start.refine,
+            start: Tensor::from_data(inverse_depth, &device),
             range: start.range,
             levels: LEVELS
                 .map(|(level, part)| {
                     let shape = [1, 1, h.div_ceil(1 << level), w.div_ceil(1 << level)];
+                    let part = if start.refine { 0 } else { part };
                     Learned::new(start.steps * part / 30, shape, base)
                 })
                 .into(),

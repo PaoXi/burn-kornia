@@ -58,7 +58,7 @@ impl DepthFromPhotos {
     /// Returns a message for the visitor if that is not possible, and keeps the old photos.
     pub async fn set_photos(&mut self, photos: Photos) -> Result<(), String> {
         let cameras = find_cameras(&photos, &self.device).await?;
-        let start = Start::found(photos.clone(), cameras);
+        let start = Start::found(photos.clone(), cameras, &self.device).await;
         *self = Self::from_start(photos, None, start, self.device.clone());
         Ok(())
     }
