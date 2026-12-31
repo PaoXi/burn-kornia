@@ -68,7 +68,7 @@ export class View3D {
     gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, gl.createBuffer());
     gl.bindTexture(gl.TEXTURE_2D, gl.createTexture());
     for (const [key, value] of [
-      [gl.TEXTURE_MIN_FILTER, gl.LINEAR],
+      [gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR],
       [gl.TEXTURE_MAG_FILTER, gl.LINEAR],
       [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE],
       [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE],
@@ -80,12 +80,15 @@ export class View3D {
     new ResizeObserver(() => this.draw()).observe(canvas);
   }
 
-  /** Show another photo, taken with this focal length in pixels. Set its depth next. */
-  setPhoto(rgba, width, height, focal) {
+  /**
+   * Show another photo, a canvas. Its depth, which you set next, has `width` x `height` pixels, and
+   * so does the focal length. The photo itself can be sharper.
+   */
+  setPhoto(photo, width, height, focal) {
     Object.assign(this, { width, height, focal, count: 0 });
     this.points = new Float32Array(3 * width * height);
     this.indices = new Uint32Array(6 * (width - 1) * (height - 1));
-    const uv = new Float32Array(2 * width * height);
+    const uv = (this.uv = new Float32Array(2 * width * height));
     for (let i = 0; i < width * height; i++) {
       uv[2 * i] = ((i % width) + 0.5) / width;
       uv[2 * i + 1] = (Math.floor(i / width) + 0.5) / height;
@@ -93,7 +96,8 @@ export class View3D {
     const { gl } = this;
     gl.bindBuffer(gl.ARRAY_BUFFER, this.uvBuffer);
     gl.bufferData(gl.ARRAY_BUFFER, uv, gl.STATIC_DRAW);
-    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, width, height, 0, gl.RGBA, gl.UNSIGNED_BYTE, rgba);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, photo);
+    gl.generateMipmap(gl.TEXTURE_2D);
     this.draw();
   }
 
@@ -133,6 +137,11 @@ export class View3D {
     gl.bufferData(gl.ARRAY_BUFFER, points, gl.DYNAMIC_DRAW);
     gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, indices.subarray(0, count), gl.DYNAMIC_DRAW);
     this.draw();
+  }
+
+  /** A copy of the surface as it is now, for `toGlb`. */
+  mesh() {
+    return { points: this.points.slice(), uv: this.uv, indices: this.indices.slice(0, this.count) };
   }
 
   turn(x, y) {

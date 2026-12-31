@@ -6,7 +6,7 @@
 - <https://paoxi.github.io/burn-kornia/depth.html>: gradient descent learns the depth of a scene
   from three photos, and the photo turns into 3D. It runs the code of
   [`examples/depth_from_photos`](../examples/depth_from_photos). It also takes three photos of your
-  own. They are not uploaded.
+  own. They are not uploaded. The result can be saved as a 3D file (`.glb`).
 
 They are compiled to WebAssembly, with Burn's WGPU backend running on WebGPU.
 
@@ -41,6 +41,7 @@ turn WebGPU on by default there yet: set `dom.webgpu.enabled` and `gfx.webgpu.ig
 
 - `src/lib.rs`: the card demo. `index.html` is its page.
 - `src/depth.rs`: the depth demo. `depth.html` is its page, and `view3d.js` draws the 3D view.
+  `glb.js` writes the 3D file; `node --test tests/glb.test.mjs` checks it.
 - `src/browser.rs`: the JavaScript bindings.
 - `style.css`, `common.js`: shared by the pages.
 

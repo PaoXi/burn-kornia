@@ -36,6 +36,9 @@ jobs:
       - name: Install wasm-bindgen
         run: cargo install wasm-bindgen-cli --version 0.2.130 --locked
 
+      - name: Test the 3D file
+        run: node --test web/tests/glb.test.mjs
+
       - name: Build
         run: web/build.sh
 

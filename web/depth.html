@@ -61,12 +61,15 @@
     <button id="run" disabled>Learn depth</button>
     <button id="random" disabled>New scene</button>
     <button id="own" disabled>Use your own photos</button>
+    <button id="save" disabled>Save as 3D file</button>
     <input id="files" type="file" accept="image/*" multiple hidden>
     <span id="status" role="status">Loading…</span>
   </div>
   <p class="tips"><b>For your own photos:</b> take three of something that does not move, with
   things at different distances. Step sideways between them, about 10 cm if it is 2 m away, and do
   not zoom. Then select all three. They stay on your device.</p>
+  <p class="tips"><b>The 3D file</b> is a .glb file with the photo in it. Blender and many other 3D
+  programs open it. In Blender, switch to Material Preview to see the photo.</p>
 </main>
 
 <section id="unsupported" hidden>
@@ -101,10 +104,12 @@
 
 <script type="module">
 import { $, draw, hasGpu, unsupported, whyNoGpu } from "./common.js";
+import { toGlb } from "./glb.js";
 import { View3D } from "./view3d.js";
 
 const STEPS_PER_FRAME = 4;
 const START_DEPTH = 3.3; // meters, about where learner.rs starts
+const SHARP_SIDE = 2048; // pixels of the photo on the 3D surface, at most
 const PHOTO_SCALE = 3; // the size of a photographed scene is not known: a typical depth is 1
 
 let running = false;
@@ -137,7 +142,21 @@ $("files").addEventListener("change", () => {
   ask("photos");
 });
 
-/** Read three photos into RGBA pixels, one after the other. */
+/** Draw an image at another size. */
+function scaled(image, width, height) {
+  // Halve it until it is nearly small enough: browsers skip pixels in larger steps.
+  let [w, h] = [image.width, image.height];
+  for (;;) {
+    const last = w <= 2 * width || h <= 2 * height;
+    [w, h] = last ? [width, height] : [Math.ceil(w / 2), Math.ceil(h / 2)];
+    const canvas = Object.assign(document.createElement("canvas"), { width: w, height: h });
+    canvas.getContext("2d").drawImage(image, 0, 0, w, h);
+    if (last) return canvas;
+    image = canvas;
+  }
+}
+
+/** Read three photos into RGBA pixels, one after the other, and the middle one sharper too. */
 async function readPhotos(files, fit) {
   if (files.length !== 3) {
     throw new Error(`Please select three photos at once. This was ${files.length}.`);
@@ -146,6 +165,7 @@ async function readPhotos(files, fit) {
   files.sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
   let size = null;
   const pixels = [];
+  let sharp = null;
   for (const file of files) {
     const photo = await createImageBitmap(file).catch(() => {
       throw new Error(`This browser cannot read ${file.name}. JPEG photos work everywhere.`);
@@ -155,24 +175,32 @@ async function readPhotos(files, fit) {
     if (width !== size[0] || height !== size[1]) {
       throw new Error("The photos have different shapes. Hold the camera the same way each time.");
     }
-    // Halve it until it is nearly small enough: browsers skip pixels in larger steps.
-    let from = photo;
-    let [w, h] = [photo.width, photo.height];
-    for (let last = false; !last; ) {
-      last = w <= 2 * width || h <= 2 * height;
-      [w, h] = last ? [width, height] : [Math.ceil(w / 2), Math.ceil(h / 2)];
-      const canvas = Object.assign(document.createElement("canvas"), { width: w, height: h });
-      const context = canvas.getContext("2d");
-      context.drawImage(from, 0, 0, w, h);
-      from = canvas;
-      if (last) pixels.push(context.getImageData(0, 0, w, h).data);
+    if (pixels.length === 1) {
+      const scale = Math.min(1, SHARP_SIDE / Math.max(photo.width, photo.height));
+      const side = (length) => Math.max(1, Math.round(scale * length));
+      sharp = scaled(photo, side(photo.width), side(photo.height));
     }
+    const small = scaled(photo, width, height);
+    pixels.push(small.getContext("2d").getImageData(0, 0, width, height).data);
     photo.close();
   }
   const [width, height] = size;
   const rgba = new Uint8Array(3 * 4 * width * height);
   pixels.forEach((data, i) => rgba.set(data, i * data.length));
-  return { rgba, width, height };
+  return { rgba, width, height, sharp };
+}
+
+/** Download the 3D view as a file. */
+async function save(view, photo) {
+  const mesh = view.mesh();
+  const blob = await new Promise((resolve) => photo.toBlob(resolve, "image/jpeg", 0.92));
+  if (!blob) throw new Error("This browser could not save the photo.");
+  const file = toGlb(mesh, new Uint8Array(await blob.arrayBuffer()));
+  const link = document.createElement("a");
+  link.href = URL.createObjectURL(new Blob([file], { type: "model/gltf-binary" }));
+  link.download = "depth-from-photos.glb";
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(link.href), 60_000); // some browsers read it late
 }
 
 function enableTurning(view) {
@@ -225,9 +253,19 @@ async function loop(demo, view, fit) {
   let step = 0;
   let steps = 0;
   let scale = 1;
+  let photo = null; // what the 3D view shows
+  let learned = false; // whether it has a depth to save
   const enable = (on) => {
     for (const id of ["run", "random", "own"]) $(id).disabled = !on;
+    $("save").disabled = !on || running || !learned;
   };
+  $("save").addEventListener("click", async () => {
+    try {
+      await save(view, photo);
+    } catch (error) {
+      $("status").textContent = error.message;
+    }
+  });
   for (;;) {
     enable(true);
     $("run").textContent = running ? "Stop" : "Learn depth";
@@ -241,6 +279,7 @@ async function loop(demo, view, fit) {
         demo.restart();
         continue;
       }
+      let sharp = null;
       if (what === "photos") {
         enable(false);
         const swayed = hold(); // so that the GPU has nothing else to do
@@ -248,15 +287,15 @@ async function loop(demo, view, fit) {
         // Let the browser show that first.
         await new Promise((resolve) => setTimeout(resolve, 50));
         try {
-          const { rgba, width, height } = await readPhotos(files, fit);
-          await demo.use_photos(rgba, width, height);
+          const photos = await readPhotos(files, fit);
+          await demo.use_photos(photos.rgba, photos.width, photos.height);
+          sharp = photos.sharp;
         } catch (error) {
           if (error instanceof WebAssembly.RuntimeError) throw error;
           $("status").textContent = error.message;
           if (swayed) sway();
           continue;
         }
-        enable(true);
         running = true;
       }
       const [width, height] = [demo.width(), demo.height()];
@@ -270,8 +309,10 @@ async function loop(demo, view, fit) {
       $("truth-figure").hidden = !truth;
       if (truth) draw($("truth"), truth);
       [...$("photos").children].forEach((canvas, i) => draw(canvas, demo.photo(i)));
-      view.setPhoto(demo.photo(1), width, height, demo.focal());
+      photo = sharp ?? $("photos").children[1];
+      view.setPhoto(photo, width, height, demo.focal());
       view.setDepth(() => START_DEPTH);
+      learned = false;
       sway();
       $("status").textContent = "Ready";
     } else if (running) {
@@ -280,6 +321,7 @@ async function loop(demo, view, fit) {
       step = Math.min(step + STEPS_PER_FRAME, steps);
       const depth = demo.depth();
       view.setDepth((i) => scale * depth[i]);
+      learned = true;
       draw($("learned"), demo.depth_image());
       const error = demo.error();
       const result =
