@@ -187,7 +187,9 @@ impl Scene {
             let sphere = &self.spheres[i];
             let normal = [0, 1, 2].map(|k| (hit[k] - sphere.center[k]) / sphere.radius);
             let light = 0.55 + 0.45 * dot(normal, [-0.48, -0.64, -0.6]).max(0.0);
-            let (u, v) = (normal[0].atan2(-normal[2]), normal[1].asin());
+            // Rounding can make it a little longer than 1.
+            let v = normal[1].clamp(-1.0, 1.0).asin();
+            let u = normal[0].atan2(-normal[2]);
             let pattern = texture(4.0 * u, 4.0 * v, 10 * i as u32);
             (sphere.color, pattern, light)
         } else if !on_wall {

@@ -14,6 +14,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 - `warp_frame_depth`: the gradient of the motion is much faster on GPUs.
 
+### Fixed
+
+- About 1 in 430 random scenes of the depth demo had a broken pixel, and nothing was learned.
+
 ## [0.4.0] - 2026-12-28
 
 ### Added

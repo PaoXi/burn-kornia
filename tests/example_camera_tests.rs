@@ -1,5 +1,5 @@
-//! `examples/depth_from_photos` finds out how a camera moved. Check it on scenes where that is
-//! known.
+//! `examples/depth_from_photos` finds out how a camera moved, and a first depth. Check both on
+//! scenes where they are known.
 
 mod common;
 
@@ -97,4 +97,12 @@ fn photos_from_one_place_are_an_error() {
     photos.pixels = [0, 1, 2].map(|_| photos.pixels[1].clone());
     let result = pollster::block_on(find_cameras(&photos, &base_device()));
     assert!(result.err().unwrap().contains("moved too little"));
+}
+#[test]
+fn rendered_photos_have_no_nan() {
+    // The tops of spheres in these scenes: `asin` of a little more than 1.
+    for seed in [146, 1196, 1633, 2932] {
+        let (pixels, _) = Scene::random(seed).photo();
+        assert!(pixels.iter().all(|v| v.is_finite()), "scene {seed}");
+    }
 }
