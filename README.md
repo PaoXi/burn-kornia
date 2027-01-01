@@ -228,21 +228,36 @@ BURN_KORNIA_BACKEND=cuda cargo test --features cuda
 
 Forward plus backward, with gradients to the image, on a batch of 8 RGB 256x256 images. Median of
 30 runs, in milliseconds.
-CPU: Intel i7-6850K. GPU: RTX 2080 Ti.
+CPU: Intel i7-6850K. GPU: RTX 2080 Ti. Jetson: Orin NX 16 GB.
 
-| Operation | CPU (Flex) | WGPU | CUDA |
-|---|---|---|---|
-| `warp_affine` | 324 | 8.7 | 10.0 |
-| `warp_perspective` | 318 | 7.0 | 10.0 |
-| `resize` to 512x512 | 1269 | 18.2 | 37.1 |
-| `gaussian_blur2d` 5x5 | 40 | 3.4 | 1.8 |
-| `color_jitter` | 31 | 14.2 | 6.4 |
-| `ssim` | 500 | 7.7 | 5.8 |
-| `ms_ssim` | 663 | 15.8 | 9.3 |
-| `photometric_loss` | 524 | 9.4 | 6.3 |
+| Operation | CPU (Flex) | WGPU | CUDA | Jetson CPU (Flex) | Jetson WGPU |
+|---|---|---|---|---|---|
+| `warp_affine` | 324 | 8.7 | 10.0 | 308 | 20.9 |
+| `warp_perspective` | 318 | 7.0 | 10.0 | 310 | 17.6 |
+| `resize` to 512x512 | 1269 | 18.2 | 37.1 | 1091 | 51.5 |
+| `gaussian_blur2d` 5x5 | 40 | 3.4 | 1.8 | 52 | 11.8 |
+| `color_jitter` | 31 | 14.2 | 6.4 | 45 | 43.7 |
+| `ssim` | 500 | 7.7 | 5.8 | 531 | 56.4 |
+| `ms_ssim` | 663 | 15.8 | 9.3 | 696 | 79.6 |
+| `photometric_loss` | 524 | 9.4 | 6.3 | 555 | 59.3 |
 
 Reproduce with
 `BURN_KORNIA_BACKEND=wgpu cargo run --release --features wgpu --example backend_benchmark`.
+
+### On a Jetson or another ARM board
+
+All tests pass on a Jetson Orin NX with JetPack 5.1.2, on the CPU and on the GPU through WGPU.
+Release builds need nothing special. Debug builds, which `cargo test` uses, stop with
+`instruction requires: fullfp16` in `gemm-f16`, a dependency of Burn. If the processor supports
+half precision, as the Orin does, this helps:
+
+```bash
+RUSTFLAGS="-C target-feature=+fp16" cargo test
+```
+
+CUDA does not build on JetPack 5: the LLVM that Burn downloads needs glibc 2.34, and JetPack 5 has
+2.31. I have not tried JetPack 6. With WGPU, a test program sometimes crashed while closing, after
+all its tests had passed.
 
 ## About the project
 
@@ -280,6 +295,7 @@ resizes, `pyrdown`, `build_pyramid`, `gaussian_blur2d`, `bilateral_blur`, `unsha
 generates them are in the repository. `ms_ssim`, `laplacian`, `charbonnier` and the other
 augmentations have no direct Kornia comparison. I test them against independent reference code and
 finite differences. CI runs on CPU. I also run all the tests on WGPU and CUDA, on an RTX 2080 Ti.
+I ran them on a Jetson Orin NX too, on CPU and WGPU.
 
 **About how fast it is on my machine**
 
