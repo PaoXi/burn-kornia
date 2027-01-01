@@ -221,8 +221,7 @@ BURN_KORNIA_BACKEND=cuda cargo test --features cuda
   the program ends. The driver may also still be compiling shaders in the background, which `sync`
   does not wait for; a pause of a few seconds before the exit helped there. Seen with an NVIDIA GPU
   on Linux.
-- On Jetson Orin, build with `RUSTFLAGS="-C target-feature=+fp16"`. CUDA does not build on
-  JetPack 5 because its glibc is too old; WGPU does.
+- For a Jetson, see [below](#on-a-jetson-or-another-arm-board).
 
 ## Benchmarks
 
@@ -256,8 +255,8 @@ RUSTFLAGS="-C target-feature=+fp16" cargo test
 ```
 
 CUDA does not build on JetPack 5: the LLVM that Burn downloads needs glibc 2.34, and JetPack 5 has
-2.31. I have not tried JetPack 6. With WGPU, a test program sometimes crashed while closing, after
-all its tests had passed.
+2.31. I have not tried JetPack 6. The crash at exit described under [Backends](#backends) happened
+here too, in 1 of 60 runs of a test program, after all its tests had passed.
 
 ## About the project
 
